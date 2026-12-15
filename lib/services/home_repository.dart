@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/dossier_item.dart';
 import '../models/home_profile.dart';
 import '../models/maintenance_task.dart';
+import '../models/mjop_models.dart';
 import '../models/seasonal_walkthrough_session.dart';
 
 class PersistedHomeState {
@@ -14,6 +15,10 @@ class PersistedHomeState {
     required this.customTasks,
     required this.dossierDocuments,
     required this.installations,
+    this.taskCostOverrides = const {},
+    this.customMjopItems = const [],
+    this.disabledDefaultMjopItemIds = const {},
+    this.currentReserveEuro,
     this.activeWalkthrough,
   });
 
@@ -23,6 +28,10 @@ class PersistedHomeState {
   final List<MaintenanceTask> customTasks;
   final List<DossierDocument> dossierDocuments;
   final List<HomeInstallation> installations;
+  final Map<String, double> taskCostOverrides;
+  final List<MjopCapitalItem> customMjopItems;
+  final Set<String> disabledDefaultMjopItemIds;
+  final double? currentReserveEuro;
   final SeasonalWalkthroughSession? activeWalkthrough;
 }
 
@@ -84,6 +93,29 @@ class HomeRepository {
               )
               .toList();
 
+      final overridesRaw =
+          (map['taskCostOverrides'] as Map<String, dynamic>?) ?? const {};
+      final taskCostOverrides = <String, double>{
+        for (final entry in overridesRaw.entries)
+          entry.key: (entry.value as num).toDouble(),
+      };
+
+      final customMjopItems =
+          ((map['customMjopItems'] as List<dynamic>?) ?? const [])
+              .map(
+                (item) =>
+                    MjopCapitalItem.fromJson(item as Map<String, dynamic>),
+              )
+              .toList();
+
+      final disabledDefaultMjopItemIds =
+          ((map['disabledDefaultMjopItemIds'] as List<dynamic>?) ?? const [])
+              .map((e) => e as String)
+              .toSet();
+
+      final currentReserveEuro = (map['currentReserveEuro'] as num?)
+          ?.toDouble();
+
       final walkthroughRaw = map['activeWalkthrough'] as Map<String, dynamic>?;
       final activeWalkthrough = walkthroughRaw != null
           ? SeasonalWalkthroughSession.fromJson(walkthroughRaw)
@@ -96,6 +128,10 @@ class HomeRepository {
         customTasks: customTasks,
         dossierDocuments: dossierDocuments,
         installations: installations,
+        taskCostOverrides: taskCostOverrides,
+        customMjopItems: customMjopItems,
+        disabledDefaultMjopItemIds: disabledDefaultMjopItemIds,
+        currentReserveEuro: currentReserveEuro,
         activeWalkthrough: activeWalkthrough,
       );
     } catch (_) {
@@ -117,6 +153,10 @@ class HomeRepository {
           .map((e) => e.toJson())
           .toList(),
       'installations': state.installations.map((e) => e.toJson()).toList(),
+      'taskCostOverrides': state.taskCostOverrides,
+      'customMjopItems': state.customMjopItems.map((e) => e.toJson()).toList(),
+      'disabledDefaultMjopItemIds': state.disabledDefaultMjopItemIds.toList(),
+      'currentReserveEuro': state.currentReserveEuro,
       if (state.activeWalkthrough != null)
         'activeWalkthrough': state.activeWalkthrough!.toJson(),
     };

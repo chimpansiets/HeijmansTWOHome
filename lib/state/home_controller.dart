@@ -2,11 +2,14 @@ import 'package:flutter/foundation.dart';
 
 import '../data/default_dossier_data.dart';
 import '../data/default_maintenance_tasks.dart';
+import '../data/default_mjop_items.dart';
 import '../models/dossier_item.dart';
 import '../models/home_profile.dart';
 import '../models/maintenance_task.dart';
+import '../models/mjop_models.dart';
 import '../models/seasonal_walkthrough_session.dart';
 import '../services/home_repository.dart';
+import '../services/mjop_calculator.dart';
 
 class HomeController extends ChangeNotifier {
   HomeController({HomeRepository? repository})
@@ -18,6 +21,7 @@ class HomeController extends ChangeNotifier {
   }
 
   final HomeRepository _repository;
+  final MjopCalculator _mjopCalculator = const MjopCalculator();
 
   bool _isLoaded = false;
   late HomeProfile _profile;
@@ -26,6 +30,10 @@ class HomeController extends ChangeNotifier {
   List<MaintenanceTask> _customTasks = [];
   List<DossierDocument> _dossierDocuments = [];
   List<HomeInstallation> _installations = [];
+  Map<String, double> _taskCostOverrides = {};
+  List<MjopCapitalItem> _customMjopItems = [];
+  Set<String> _disabledDefaultMjopItemIds = {};
+  double? _currentReserveEuro;
   SeasonalWalkthroughSession? _activeWalkthrough;
 
   bool get isLoaded => _isLoaded;
@@ -52,6 +60,21 @@ class HomeController extends ChangeNotifier {
     }),
   );
   List<MaintenanceTask> get customTasks => List.unmodifiable(_customTasks);
+  Map<String, double> get taskCostOverrides =>
+      Map.unmodifiable(_taskCostOverrides);
+  List<MjopCapitalItem> get customMjopItems =>
+      List.unmodifiable(_customMjopItems);
+  Set<String> get disabledDefaultMjopItemIds =>
+      Set.unmodifiable(_disabledDefaultMjopItemIds);
+  double? get currentReserveEuro => _currentReserveEuro;
+
+  List<MjopCapitalItem> get activeMjopCapitalItems => [
+        ...activeDefaultMjopItemsFor(
+          _profile,
+          disabledIds: _disabledDefaultMjopItemIds,
+        ),
+        ..._customMjopItems,
+      ];
 
   Future<void> init() async {
     final saved = await _repository.load();
@@ -62,6 +85,12 @@ class HomeController extends ChangeNotifier {
       _customTasks = saved.customTasks;
       _dossierDocuments = saved.dossierDocuments;
       _installations = saved.installations;
+      _taskCostOverrides = Map<String, double>.from(saved.taskCostOverrides);
+      _customMjopItems = List<MjopCapitalItem>.from(saved.customMjopItems);
+      _disabledDefaultMjopItemIds = Set<String>.from(
+        saved.disabledDefaultMjopItemIds,
+      );
+      _currentReserveEuro = saved.currentReserveEuro;
       final loadedWalkthrough = saved.activeWalkthrough;
       _activeWalkthrough =
           (loadedWalkthrough != null && !loadedWalkthrough.isStale())
@@ -82,6 +111,10 @@ class HomeController extends ChangeNotifier {
         customTasks: _customTasks,
         dossierDocuments: _dossierDocuments,
         installations: _installations,
+        taskCostOverrides: _taskCostOverrides,
+        customMjopItems: _customMjopItems,
+        disabledDefaultMjopItemIds: _disabledDefaultMjopItemIds,
+        currentReserveEuro: _currentReserveEuro,
         activeWalkthrough: _activeWalkthrough,
       ),
     );
@@ -496,6 +529,7 @@ class HomeController extends ChangeNotifier {
     _customTasks = _customTasks.where((t) => t.id != taskId).toList();
     _logsByTaskId.remove(taskId);
     _usageByTaskId.remove(taskId);
+    _taskCostOverrides.remove(taskId);
     _pruneActiveWalkthrough();
     notifyListeners();
     await _persist();
@@ -523,6 +557,70 @@ class HomeController extends ChangeNotifier {
 
   List<DossierDocument> documentsForTask(String taskId) =>
       _dossierDocuments.where((d) => d.linkedTaskId == taskId).toList();
+
+  // --- Budget & MJOP ---
+
+  BudgetOverview computeBudgetOverview(int year, {DateTime? referenceDate}) {
+    return _mjopCalculator.compute(
+      evaluatedTasks: evaluatedTasks,
+      allKnownTasks: [...defaultMaintenanceTasks, ..._customTasks],
+      logsByTaskId: _logsByTaskId,
+      taskCostOverrides: _taskCostOverrides,
+      capitalItems: activeMjopCapitalItems,
+      profile: _profile,
+      selectedYear: year,
+      currentReserveEuro: _currentReserveEuro,
+      referenceDate: referenceDate,
+    );
+  }
+
+  Future<void> setTaskCostOverride(String itemId, double? costEuro) async {
+    if (costEuro == null) {
+      _taskCostOverrides.remove(itemId);
+    } else {
+      _taskCostOverrides[itemId] = costEuro < 0 ? 0 : costEuro;
+    }
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> addCustomMjopItem(MjopCapitalItem item) async {
+    _customMjopItems = [..._customMjopItems, item];
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> updateCustomMjopItem(MjopCapitalItem updated) async {
+    _customMjopItems = _customMjopItems
+        .map((item) => item.id == updated.id ? updated : item)
+        .toList();
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> deleteCustomMjopItem(String id) async {
+    _customMjopItems = _customMjopItems.where((item) => item.id != id).toList();
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setDefaultMjopItemEnabled(String id, bool enabled) async {
+    if (enabled) {
+      _disabledDefaultMjopItemIds.remove(id);
+    } else {
+      _disabledDefaultMjopItemIds.add(id);
+    }
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> updateCurrentReserve(double? amountEuro) async {
+    _currentReserveEuro = amountEuro == null
+        ? null
+        : (amountEuro < 0 ? 0 : amountEuro);
+    notifyListeners();
+    await _persist();
+  }
 
   // --- Seasonal Walkthrough ---
 

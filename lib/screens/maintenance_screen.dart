@@ -7,6 +7,7 @@ import '../widgets/add_task_sheet.dart';
 import '../widgets/symptom_sheet.dart';
 import '../widgets/task_card.dart';
 import '../widgets/task_detail_sheet.dart';
+import 'budget_mjop_screen.dart';
 import 'seasonal_walkthrough_screen.dart';
 
 enum _MaintenanceViewMode { agenda, seasons, categories }
@@ -84,6 +85,15 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
       appBar: AppBar(
         title: const Text('Onderhoud'),
         actions: [
+          IconButton(
+            tooltip: 'Budget & MJOP',
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => BudgetMjopScreen(controller: widget.controller),
+              ),
+            ),
+            icon: const Icon(Icons.savings_outlined),
+          ),
           TextButton.icon(
             onPressed: () =>
                 showSymptomSheet(context, controller: widget.controller),

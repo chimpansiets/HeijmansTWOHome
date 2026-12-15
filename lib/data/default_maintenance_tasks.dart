@@ -54,6 +54,7 @@ const List<MaintenanceTask> defaultMaintenanceTasks = [
     warningTip:
         'Nabij een drukke weg of snelweg loopt vervanging op naar 4x per jaar (elke 3 maanden).',
     featureFlag: 'wtw',
+    defaultEstimatedCostEuro: 40,
   ),
   MaintenanceTask(
     id: 'vent_wtw_unit_service',
@@ -71,6 +72,7 @@ const List<MaintenanceTask> defaultMaintenanceTasks = [
     warningTip:
         'Bewaar het onderhoudsrapport in het Woningdossier voor de fabrieksgarantie.',
     featureFlag: 'wtw',
+    defaultEstimatedCostEuro: 160,
   ),
   MaintenanceTask(
     id: 'vent_ducts_deep_clean',
@@ -85,6 +87,7 @@ const List<MaintenanceTask> defaultMaintenanceTasks = [
     triggerType: TriggerType.calendar,
     seasonalBundle: SeasonalBundle.none,
     featureFlag: 'wtw',
+    defaultEstimatedCostEuro: 350,
   ),
 
   // =========================================================================
@@ -164,6 +167,7 @@ const List<MaintenanceTask> defaultMaintenanceTasks = [
     warrantyRequired: true,
     warningTip:
         'Fabrikanten eisen vaak minimaal 1x per 2 jaar erkend onderhoud om aanspraak te houden op fabrieksgarantie.',
+    defaultEstimatedCostEuro: 225,
   ),
   MaintenanceTask(
     id: 'heat_hybrid_boiler',
@@ -179,6 +183,7 @@ const List<MaintenanceTask> defaultMaintenanceTasks = [
     seasonalBundle: SeasonalBundle.none,
     warrantyRequired: true,
     featureFlag: 'hybridHeating',
+    defaultEstimatedCostEuro: 160,
   ),
   MaintenanceTask(
     id: 'heat_fgas_inspection',
@@ -217,6 +222,7 @@ const List<MaintenanceTask> defaultMaintenanceTasks = [
     warningTip:
         'Ga nooit onveilig een schuin dak op en gebruik geen zeep of schurende borstels.',
     featureFlag: 'solar',
+    defaultEstimatedCostEuro: 95,
   ),
   MaintenanceTask(
     id: 'solar_inverter_clean',
@@ -266,6 +272,7 @@ const List<MaintenanceTask> defaultMaintenanceTasks = [
     warningTip:
         'Gebruik uitsluitend speciaal regeneratiezout (tabletten/kristallen) en voorkom zoutbruggen.',
     featureFlag: 'waterSoftener',
+    defaultEstimatedCostEuro: 12,
   ),
   MaintenanceTask(
     id: 'water_quooker_perlator',
@@ -302,6 +309,7 @@ const List<MaintenanceTask> defaultMaintenanceTasks = [
     usageThreshold: 3500,
     signalHint: 'Werk regelmatig het geschatte literverbruik bij of vervang direct als de CUBE piept.',
     featureFlag: 'quookerCube',
+    defaultEstimatedCostEuro: 95,
   ),
   MaintenanceTask(
     id: 'water_quooker_hitac',
@@ -317,6 +325,7 @@ const List<MaintenanceTask> defaultMaintenanceTasks = [
     seasonalBundle: SeasonalBundle.none,
     warrantyRequired: true,
     featureFlag: 'quooker',
+    defaultEstimatedCostEuro: 70,
   ),
   MaintenanceTask(
     id: 'water_quooker_reservoir',
@@ -333,6 +342,7 @@ const List<MaintenanceTask> defaultMaintenanceTasks = [
     warrantyRequired: true,
     warningTip: 'Bij hard water (> 10 °dH) zonder waterontharder wordt elke 2–3 jaar aanbevolen.',
     featureFlag: 'quooker',
+    defaultEstimatedCostEuro: 180,
   ),
 
   // =========================================================================
@@ -354,6 +364,7 @@ const List<MaintenanceTask> defaultMaintenanceTasks = [
     warningTip:
         'Trek boomzaailingen (berk, wilg, esdoorn) altijd met wortel en al uit voordat ze de dakbedekking bereiken.',
     featureFlag: 'sedumRoof',
+    defaultEstimatedCostEuro: 45,
   ),
   MaintenanceTask(
     id: 'roof_sedum_watering',
@@ -416,6 +427,7 @@ const List<MaintenanceTask> defaultMaintenanceTasks = [
     triggerType: TriggerType.calendar,
     seasonalBundle: SeasonalBundle.spring,
     seasonalMonths: [5],
+    defaultEstimatedCostEuro: 3500,
   ),
   MaintenanceTask(
     id: 'ext_gutters_roofs',
@@ -533,6 +545,7 @@ const List<MaintenanceTask> defaultMaintenanceTasks = [
     seasonalBundle: SeasonalBundle.spring,
     seasonalMonths: [4],
     warningTip: 'Gebruik géén azijn (tast kalkhoudende tegels en bodemleven aan) en pas op met hogedruk op voegen.',
+    defaultEstimatedCostEuro: 30,
   ),
   MaintenanceTask(
     id: 'ext_vve_mjop',
@@ -593,5 +606,6 @@ const List<MaintenanceTask> defaultMaintenanceTasks = [
     triggerType: TriggerType.calendar,
     seasonalBundle: SeasonalBundle.autumn,
     seasonalMonths: [10],
+    defaultEstimatedCostEuro: 45,
   ),
 ];

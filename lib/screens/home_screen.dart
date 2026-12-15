@@ -7,6 +7,7 @@ import '../theme/app_theme.dart';
 import '../widgets/symptom_sheet.dart';
 import '../widgets/task_card.dart';
 import '../widgets/task_detail_sheet.dart';
+import 'budget_mjop_screen.dart';
 import 'seasonal_walkthrough_screen.dart';
 
 class HomeScreen extends StatelessWidget {
@@ -29,6 +30,7 @@ class HomeScreen extends StatelessWidget {
     final dateFmt = DateFormat('d MMM yyyy', 'nl_NL');
 
     final now = DateTime.now();
+    final budgetOverview = controller.computeBudgetOverview(now.year);
     final activeSeason = (now.month >= 2 && now.month <= 7)
         ? SeasonalBundle.spring
         : SeasonalBundle.autumn;
@@ -206,6 +208,64 @@ class HomeScreen extends StatelessWidget {
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: 12),
+          Card(
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => BudgetMjopScreen(controller: controller),
+                ),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: AppTheme.forestPrimary.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Icon(
+                        Icons.savings_outlined,
+                        color: AppTheme.forestPrimary,
+                        size: 22,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Onderhoudsbudget & MJOP',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 14.5,
+                              color: AppTheme.inkDark,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Spaarpot: ${formatEuroWhole(budgetOverview.recommendedMonthlySavingsEuro)} / maand • ${now.year}: ${formatEuroCents(budgetOverview.annualSpendTotalEuro)}',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: AppTheme.inkMuted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Icon(
+                      Icons.chevron_right_rounded,
+                      color: AppTheme.inkMuted,
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ),
 
           // Urgent / Upcoming reminders

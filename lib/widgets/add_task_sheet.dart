@@ -35,6 +35,7 @@ class _AddTaskSheetState extends State<_AddTaskSheet> {
   final _titleController = TextEditingController();
   final _descriptionController = TextEditingController();
   final _tipController = TextEditingController();
+  final _estimatedCostController = TextEditingController();
 
   MaintenanceCategory _category = MaintenanceCategory.exterior;
   PerformerType _performer = PerformerType.resident;
@@ -48,6 +49,7 @@ class _AddTaskSheetState extends State<_AddTaskSheet> {
     _titleController.dispose();
     _descriptionController.dispose();
     _tipController.dispose();
+    _estimatedCostController.dispose();
     super.dispose();
   }
 
@@ -188,6 +190,27 @@ class _AddTaskSheetState extends State<_AddTaskSheet> {
               ),
               const SizedBox(height: 10),
               TextFormField(
+                controller: _estimatedCostController,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: const InputDecoration(
+                  labelText: 'Geschatte kosten per keer in € (optioneel)',
+                  prefixText: '€ ',
+                ),
+                validator: (v) {
+                  if (v == null || v.trim().isEmpty) return null;
+                  final parsed = double.tryParse(
+                    v.trim().replaceAll(',', '.'),
+                  );
+                  if (parsed == null || parsed < 0) {
+                    return 'Vul een geldig bedrag in';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 10),
+              TextFormField(
                 controller: _tipController,
                 decoration: const InputDecoration(
                   labelText: 'Let-op tip (optioneel)',
@@ -203,6 +226,10 @@ class _AddTaskSheetState extends State<_AddTaskSheet> {
               FilledButton(
                 onPressed: () async {
                   if (!_formKey.currentState!.validate()) return;
+                  final rawCost = _estimatedCostController.text.trim();
+                  final estimatedCost = rawCost.isEmpty
+                      ? null
+                      : double.tryParse(rawCost.replaceAll(',', '.'));
                   final task = MaintenanceTask(
                     id: 'custom_${DateTime.now().millisecondsSinceEpoch}',
                     category: _category,
@@ -221,6 +248,7 @@ class _AddTaskSheetState extends State<_AddTaskSheet> {
                         ? null
                         : _tipController.text.trim(),
                     isCustom: true,
+                    defaultEstimatedCostEuro: estimatedCost,
                   );
                   await widget.controller.addCustomTask(task);
                   if (context.mounted) Navigator.of(context).pop();
