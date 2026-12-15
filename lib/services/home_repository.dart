@@ -1,8 +1,10 @@
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../data/default_rooms_and_ral.dart';
 import '../models/dossier_item.dart';
 import '../models/home_profile.dart';
+import '../models/house_passport.dart';
 import '../models/maintenance_task.dart';
 import '../models/mjop_models.dart';
 import '../models/seasonal_walkthrough_session.dart';
@@ -16,6 +18,7 @@ class PersistedHomeState {
     required this.customTasks,
     required this.dossierDocuments,
     required this.installations,
+    this.passportRooms,
     this.taskCostOverrides = const {},
     this.customMjopItems = const [],
     this.disabledDefaultMjopItemIds = const {},
@@ -31,6 +34,7 @@ class PersistedHomeState {
   final List<MaintenanceTask> customTasks;
   final List<DossierDocument> dossierDocuments;
   final List<HomeInstallation> installations;
+  final List<HomeRoom>? passportRooms;
   final Map<String, double> taskCostOverrides;
   final List<MjopCapitalItem> customMjopItems;
   final Set<String> disabledDefaultMjopItemIds;
@@ -98,6 +102,12 @@ class HomeRepository {
               )
               .toList();
 
+      final passportRooms = map['passportRooms'] is List<dynamic>
+          ? (map['passportRooms'] as List<dynamic>)
+                .map((item) => HomeRoom.fromJson(item as Map<String, dynamic>))
+                .toList()
+          : createDefaultPassportRooms();
+
       final overridesRaw =
           (map['taskCostOverrides'] as Map<String, dynamic>?) ?? const {};
       final taskCostOverrides = <String, double>{
@@ -144,6 +154,7 @@ class HomeRepository {
         customTasks: customTasks,
         dossierDocuments: dossierDocuments,
         installations: installations,
+        passportRooms: passportRooms,
         taskCostOverrides: taskCostOverrides,
         customMjopItems: customMjopItems,
         disabledDefaultMjopItemIds: disabledDefaultMjopItemIds,
@@ -171,6 +182,8 @@ class HomeRepository {
           .map((e) => e.toJson())
           .toList(),
       'installations': state.installations.map((e) => e.toJson()).toList(),
+      if (state.passportRooms != null)
+        'passportRooms': state.passportRooms!.map((e) => e.toJson()).toList(),
       'taskCostOverrides': state.taskCostOverrides,
       'customMjopItems': state.customMjopItems.map((e) => e.toJson()).toList(),
       'disabledDefaultMjopItemIds': state.disabledDefaultMjopItemIds.toList(),

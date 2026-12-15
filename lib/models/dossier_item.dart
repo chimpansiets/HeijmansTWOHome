@@ -71,6 +71,32 @@ class DossierDocument {
   }
 }
 
+const Object _installationSentinel = Object();
+
+/// Parses an external HTTP(S) URL and rejects non-HTTP(S) schemes or empty hosts.
+Uri? parseValidHttpUrl(String? raw) {
+  if (raw == null) return null;
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) return null;
+  final uri = Uri.tryParse(trimmed);
+  if (uri == null) return null;
+  final scheme = uri.scheme.toLowerCase();
+  if (scheme != 'https' && scheme != 'http') return null;
+  if (!uri.hasAuthority || uri.host.trim().isEmpty) return null;
+  return uri;
+}
+
+bool isValidReorderUrl(String? raw) => parseValidHttpUrl(raw) != null;
+
+/// Form validator for optional installation reorder URLs.
+String? validateReorderUrlInput(String? raw) {
+  if (raw == null || raw.trim().isEmpty) return null;
+  if (!isValidReorderUrl(raw)) {
+    return 'Voer een geldige https:// link in';
+  }
+  return null;
+}
+
 class HomeInstallation {
   const HomeInstallation({
     required this.id,
@@ -79,6 +105,9 @@ class HomeInstallation {
     required this.brandModel,
     required this.installerName,
     required this.installerPhone,
+    this.installerEmail,
+    this.consumableSpec,
+    this.reorderUrl,
     this.serialNumber,
     this.warrantyYears,
     this.notes,
@@ -90,17 +119,28 @@ class HomeInstallation {
   final String brandModel;
   final String installerName;
   final String installerPhone;
+  final String? installerEmail;
+  final String? consumableSpec;
+  final String? reorderUrl;
   final String? serialNumber;
   final int? warrantyYears;
   final String? notes;
+
+  bool get hasInstallerPhone => installerPhone.trim().isNotEmpty;
+  bool get hasInstallerEmail =>
+      installerEmail != null && installerEmail!.trim().isNotEmpty;
+  bool get hasValidReorderUrl => isValidReorderUrl(reorderUrl);
 
   HomeInstallation copyWith({
     String? brandModel,
     String? installerName,
     String? installerPhone,
-    String? serialNumber,
-    int? warrantyYears,
-    String? notes,
+    Object? installerEmail = _installationSentinel,
+    Object? consumableSpec = _installationSentinel,
+    Object? reorderUrl = _installationSentinel,
+    Object? serialNumber = _installationSentinel,
+    Object? warrantyYears = _installationSentinel,
+    Object? notes = _installationSentinel,
   }) {
     return HomeInstallation(
       id: id,
@@ -109,9 +149,24 @@ class HomeInstallation {
       brandModel: brandModel ?? this.brandModel,
       installerName: installerName ?? this.installerName,
       installerPhone: installerPhone ?? this.installerPhone,
-      serialNumber: serialNumber ?? this.serialNumber,
-      warrantyYears: warrantyYears ?? this.warrantyYears,
-      notes: notes ?? this.notes,
+      installerEmail: identical(installerEmail, _installationSentinel)
+          ? this.installerEmail
+          : installerEmail as String?,
+      consumableSpec: identical(consumableSpec, _installationSentinel)
+          ? this.consumableSpec
+          : consumableSpec as String?,
+      reorderUrl: identical(reorderUrl, _installationSentinel)
+          ? this.reorderUrl
+          : reorderUrl as String?,
+      serialNumber: identical(serialNumber, _installationSentinel)
+          ? this.serialNumber
+          : serialNumber as String?,
+      warrantyYears: identical(warrantyYears, _installationSentinel)
+          ? this.warrantyYears
+          : warrantyYears as int?,
+      notes: identical(notes, _installationSentinel)
+          ? this.notes
+          : notes as String?,
     );
   }
 
@@ -122,6 +177,9 @@ class HomeInstallation {
         'brandModel': brandModel,
         'installerName': installerName,
         'installerPhone': installerPhone,
+        'installerEmail': installerEmail,
+        'consumableSpec': consumableSpec,
+        'reorderUrl': reorderUrl,
         'serialNumber': serialNumber,
         'warrantyYears': warrantyYears,
         'notes': notes,
@@ -135,6 +193,9 @@ class HomeInstallation {
       brandModel: json['brandModel'] as String? ?? '',
       installerName: json['installerName'] as String? ?? '',
       installerPhone: json['installerPhone'] as String? ?? '',
+      installerEmail: json['installerEmail'] as String?,
+      consumableSpec: json['consumableSpec'] as String?,
+      reorderUrl: json['reorderUrl'] as String?,
       serialNumber: json['serialNumber'] as String?,
       warrantyYears: json['warrantyYears'] as int?,
       notes: json['notes'] as String?,

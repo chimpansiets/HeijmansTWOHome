@@ -1,35 +1,68 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../models/dossier_item.dart';
+import '../services/external_action_launcher.dart';
 import '../state/home_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/add_dossier_sheet.dart';
+import '../widgets/add_passport_item_sheet.dart';
+import '../widgets/huispaspoort_tab.dart';
 
 class DossierScreen extends StatefulWidget {
-  const DossierScreen({super.key, required this.controller});
+  const DossierScreen({
+    super.key,
+    required this.controller,
+    this.actionLauncher = const ExternalActionLauncher(),
+  });
 
   final HomeController controller;
+  final ExternalActionLauncher actionLauncher;
 
   @override
   State<DossierScreen> createState() => _DossierScreenState();
 }
 
-class _DossierScreenState extends State<DossierScreen> {
+class _DossierScreenState extends State<DossierScreen>
+    with SingleTickerProviderStateMixin {
+  late final TabController _tabController;
   DossierDocumentType? _typeFilter;
 
-  Future<void> _editInstallation(HomeInstallation installation) async {
-    final modelCtrl = TextEditingController(text: installation.brandModel);
-    final installerCtrl = TextEditingController(
-      text: installation.installerName,
-    );
-    final phoneCtrl = TextEditingController(text: installation.installerPhone);
-    final serialCtrl = TextEditingController(
-      text: installation.serialNumber ?? '',
-    );
-    final notesCtrl = TextEditingController(text: installation.notes ?? '');
+  @override
+  void initState() {
+    super.initState();
+    _tabController = TabController(length: 3, vsync: this)
+      ..addListener(_handleTabChanged);
+  }
 
-    await showModalBottomSheet<void>(
+  void _handleTabChanged() {
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  @override
+  void dispose() {
+    _tabController
+      ..removeListener(_handleTabChanged)
+      ..dispose();
+    super.dispose();
+  }
+
+  Future<void> _launchAction(
+    Future<bool> Function() action,
+    String failureMessage,
+  ) async {
+    final launched = await action();
+    if (!launched && mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(failureMessage)));
+    }
+  }
+
+  Future<void> _editInstallation(HomeInstallation installation) {
+    return showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -37,347 +70,595 @@ class _DossierScreenState extends State<DossierScreen> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (context) {
-        return Padding(
-          padding: EdgeInsets.fromLTRB(
-            20,
-            16,
-            20,
-            MediaQuery.of(context).viewInsets.bottom + 24,
-          ),
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  installation.name,
-                  style: const TextStyle(
-                    fontSize: 19,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: modelCtrl,
-                  decoration: const InputDecoration(labelText: 'Merk & type'),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: serialCtrl,
-                  decoration: const InputDecoration(labelText: 'Serienummer'),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: installerCtrl,
-                  decoration: const InputDecoration(labelText: 'Installateur'),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: phoneCtrl,
-                  keyboardType: TextInputType.phone,
-                  decoration: const InputDecoration(
-                    labelText: 'Telefoonnummer / servicecontact',
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: notesCtrl,
-                  maxLines: 3,
-                  decoration: const InputDecoration(
-                    labelText: 'Notities (bijv. filtertype of garantiecode)',
-                  ),
-                ),
-                const SizedBox(height: 16),
-                FilledButton(
-                  onPressed: () async {
-                    await widget.controller.updateInstallation(
-                      installation.copyWith(
-                        brandModel: modelCtrl.text.trim(),
-                        installerName: installerCtrl.text.trim(),
-                        installerPhone: phoneCtrl.text.trim(),
-                        serialNumber: serialCtrl.text.trim().isEmpty
-                            ? null
-                            : serialCtrl.text.trim(),
-                        notes: notesCtrl.text.trim().isEmpty
-                            ? null
-                            : notesCtrl.text.trim(),
-                      ),
-                    );
-                    if (context.mounted) Navigator.of(context).pop();
-                  },
-                  child: const Text('Gegevens opslaan'),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
+      builder: (_) => _EditInstallationSheet(
+        controller: widget.controller,
+        installation: installation,
+      ),
     );
-
-    modelCtrl.dispose();
-    installerCtrl.dispose();
-    phoneCtrl.dispose();
-    serialCtrl.dispose();
-    notesCtrl.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final docs = widget.controller.dossierDocuments.where((d) {
-      if (_typeFilter == null) return true;
-      return d.type == _typeFilter;
-    }).toList();
-    final dateFmt = DateFormat('d MMM yyyy', 'nl_NL');
-
-    return DefaultTabController(
-      length: 2,
-      child: Scaffold(
-        appBar: AppBar(
-          title: const Text('Woningdossier'),
-          bottom: const TabBar(
-            labelColor: AppTheme.forestPrimary,
-            indicatorColor: AppTheme.forestPrimary,
-            tabs: [
-              Tab(text: 'Documenten & Facturen'),
-              Tab(text: 'Installaties'),
-            ],
-          ),
-        ),
-        floatingActionButton: FloatingActionButton.extended(
+  Widget? _buildFloatingActionButton() {
+    switch (_tabController.index) {
+      case 0:
+        return FloatingActionButton.extended(
           onPressed: () =>
               showAddDossierSheet(context, controller: widget.controller),
           backgroundColor: AppTheme.forestPrimary,
           foregroundColor: Colors.white,
           icon: const Icon(Icons.note_add_outlined),
           label: const Text('Document'),
-        ),
-        body: TabBarView(
-          children: [
-            // TAB 1: Documents & warranty records
-            Column(
-              children: [
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                  child: Row(
-                    children: [
-                      FilterChip(
-                        label: const Text('Alles'),
-                        selected: _typeFilter == null,
-                        showCheckmark: false,
-                        onSelected: (_) => setState(() => _typeFilter = null),
-                      ),
-                      const SizedBox(width: 8),
-                      ...DossierDocumentType.values.map(
-                        (type) => Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: FilterChip(
-                            label: Text(type.label),
-                            selected: _typeFilter == type,
-                            showCheckmark: false,
-                            onSelected: (_) =>
-                                setState(() => _typeFilter = type),
+        );
+      case 2:
+        return FloatingActionButton.extended(
+          onPressed: () => showPassportAddChoiceSheet(
+            context,
+            controller: widget.controller,
+          ),
+          backgroundColor: AppTheme.forestPrimary,
+          foregroundColor: Colors.white,
+          icon: const Icon(Icons.add),
+          label: const Text('Toevoegen'),
+        );
+      default:
+        return null;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final dateFmt = DateFormat('d MMM yyyy', 'nl_NL');
+
+    return AnimatedBuilder(
+      animation: widget.controller,
+      builder: (context, _) {
+        final docs = widget.controller.dossierDocuments.where((d) {
+          if (_typeFilter == null) return true;
+          return d.type == _typeFilter;
+        }).toList();
+
+        return Scaffold(
+          appBar: AppBar(
+            title: const Text('Woningdossier'),
+            bottom: TabBar(
+              controller: _tabController,
+              labelColor: AppTheme.forestPrimary,
+              indicatorColor: AppTheme.forestPrimary,
+              tabs: const [
+                Tab(text: 'Documenten'),
+                Tab(text: 'Installaties'),
+                Tab(text: 'Huispaspoort'),
+              ],
+            ),
+          ),
+          floatingActionButton: _buildFloatingActionButton(),
+          body: TabBarView(
+            controller: _tabController,
+            children: [
+              // TAB 1: Documents & warranty records
+              Column(
+                children: [
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                    child: Row(
+                      children: [
+                        FilterChip(
+                          label: const Text('Alles'),
+                          selected: _typeFilter == null,
+                          showCheckmark: false,
+                          onSelected: (_) => setState(() => _typeFilter = null),
+                        ),
+                        const SizedBox(width: 8),
+                        ...DossierDocumentType.values.map(
+                          (type) => Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: FilterChip(
+                              label: Text(type.label),
+                              selected: _typeFilter == type,
+                              showCheckmark: false,
+                              onSelected: (_) =>
+                                  setState(() => _typeFilter = type),
+                            ),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-                Expanded(
-                  child: docs.isEmpty
-                      ? const Center(
-                          child: Text(
-                            'Geen documenten in deze categorie.',
-                            style: TextStyle(color: AppTheme.inkMuted),
-                          ),
-                        )
-                      : ListView.separated(
-                          padding: const EdgeInsets.fromLTRB(16, 6, 16, 96),
-                          itemCount: docs.length,
-                          separatorBuilder: (_, _) =>
-                              const SizedBox(height: 10),
-                          itemBuilder: (context, index) {
-                            final doc = docs[index];
-                            return Card(
-                              child: Padding(
-                                padding: const EdgeInsets.all(14),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Container(
-                                          padding: const EdgeInsets.all(10),
-                                          decoration: BoxDecoration(
-                                            color: AppTheme.forestPrimary
-                                                .withValues(alpha: 0.1),
-                                            borderRadius: BorderRadius.circular(
-                                              12,
+                  Expanded(
+                    child: docs.isEmpty
+                        ? const Center(
+                            child: Text(
+                              'Geen documenten in deze categorie.',
+                              style: TextStyle(color: AppTheme.inkMuted),
+                            ),
+                          )
+                        : ListView.separated(
+                            padding: const EdgeInsets.fromLTRB(16, 6, 16, 96),
+                            itemCount: docs.length,
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(height: 10),
+                            itemBuilder: (context, index) {
+                              final doc = docs[index];
+                              return Card(
+                                child: Padding(
+                                  padding: const EdgeInsets.all(14),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Container(
+                                            padding: const EdgeInsets.all(10),
+                                            decoration: BoxDecoration(
+                                              color: AppTheme.forestPrimary
+                                                  .withValues(alpha: 0.1),
+                                              borderRadius:
+                                                  BorderRadius.circular(12),
+                                            ),
+                                            child: Icon(
+                                              doc.type.icon,
+                                              color: AppTheme.forestPrimary,
                                             ),
                                           ),
-                                          child: Icon(
-                                            doc.type.icon,
-                                            color: AppTheme.forestPrimary,
-                                          ),
-                                        ),
-                                        const SizedBox(width: 12),
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Text(
-                                                doc.title,
-                                                style: const TextStyle(
-                                                  fontWeight: FontWeight.w700,
-                                                  fontSize: 15,
+                                          const SizedBox(width: 12),
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  doc.title,
+                                                  style: const TextStyle(
+                                                    fontWeight: FontWeight.w700,
+                                                    fontSize: 15,
+                                                  ),
                                                 ),
-                                              ),
-                                              const SizedBox(height: 2),
-                                              Text(
-                                                '${doc.type.label} • ${doc.categoryName}',
-                                                style: const TextStyle(
-                                                  fontSize: 12.5,
-                                                  color: AppTheme.inkMuted,
+                                                const SizedBox(height: 2),
+                                                Text(
+                                                  '${doc.type.label} • ${doc.categoryName}',
+                                                  style: const TextStyle(
+                                                    fontSize: 12.5,
+                                                    color: AppTheme.inkMuted,
+                                                  ),
                                                 ),
-                                              ),
-                                            ],
+                                              ],
+                                            ),
                                           ),
-                                        ),
-                                        IconButton(
-                                          tooltip: 'Verwijderen',
-                                          icon: const Icon(
-                                            Icons.delete_outline,
-                                            size: 20,
+                                          IconButton(
+                                            tooltip: 'Verwijderen',
+                                            icon: const Icon(
+                                              Icons.delete_outline,
+                                              size: 20,
+                                              color: AppTheme.inkMuted,
+                                            ),
+                                            onPressed: () => widget.controller
+                                                .deleteDossierDocument(doc.id),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 10),
+                                      Wrap(
+                                        spacing: 8,
+                                        runSpacing: 6,
+                                        children: [
+                                          _DossierTag(
+                                            text: dateFmt.format(doc.date),
+                                          ),
+                                          if (doc.provider != null)
+                                            _DossierTag(text: doc.provider!),
+                                          if (doc.referenceNumber != null)
+                                            _DossierTag(
+                                              text:
+                                                  'Ref: ${doc.referenceNumber}',
+                                            ),
+                                          if (doc.warrantyUntil != null)
+                                            _DossierTag(
+                                              text:
+                                                  'Garantie t/m ${dateFmt.format(doc.warrantyUntil!)}',
+                                              color: AppTheme.statusWarranty,
+                                            ),
+                                        ],
+                                      ),
+                                      if (doc.notes != null) ...[
+                                        const SizedBox(height: 8),
+                                        Text(
+                                          doc.notes!,
+                                          style: const TextStyle(
+                                            fontSize: 13,
                                             color: AppTheme.inkMuted,
                                           ),
-                                          onPressed: () => widget.controller
-                                              .deleteDossierDocument(doc.id),
                                         ),
                                       ],
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
+
+              // TAB 2: Home installations & specs
+              ListView.separated(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 96),
+                itemCount: widget.controller.installations.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 10),
+                itemBuilder: (context, index) {
+                  final item = widget.controller.installations[index];
+                  final hasActions =
+                      item.hasInstallerPhone ||
+                      item.hasInstallerEmail ||
+                      item.hasValidReorderUrl;
+
+                  return Card(
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: () => _editInstallation(item),
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    item.name,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 16,
                                     ),
-                                    const SizedBox(height: 10),
-                                    Wrap(
-                                      spacing: 8,
-                                      runSpacing: 6,
-                                      children: [
-                                        _DossierTag(
-                                          text: dateFmt.format(doc.date),
-                                        ),
-                                        if (doc.provider != null)
-                                          _DossierTag(text: doc.provider!),
-                                        if (doc.referenceNumber != null)
-                                          _DossierTag(
-                                            text: 'Ref: ${doc.referenceNumber}',
-                                          ),
-                                        if (doc.warrantyUntil != null)
-                                          _DossierTag(
-                                            text:
-                                                'Garantie t/m ${dateFmt.format(doc.warrantyUntil!)}',
-                                            color: AppTheme.statusWarranty,
-                                          ),
-                                      ],
+                                  ),
+                                ),
+                                const Icon(
+                                  Icons.edit_outlined,
+                                  size: 18,
+                                  color: AppTheme.inkMuted,
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              item.brandModel,
+                              style: const TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w500,
+                                color: AppTheme.forestPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              'Installateur: ${item.installerName}${item.hasInstallerPhone ? ' (${item.installerPhone})' : ''}',
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                color: AppTheme.inkMuted,
+                              ),
+                            ),
+                            if (item.hasInstallerEmail)
+                              Text(
+                                'E-mail: ${item.installerEmail}',
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  color: AppTheme.inkMuted,
+                                ),
+                              ),
+                            if (item.serialNumber != null)
+                              Text(
+                                'Serienummer: ${item.serialNumber}',
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  color: AppTheme.inkMuted,
+                                ),
+                              ),
+                            if (item.consumableSpec != null &&
+                                item.consumableSpec!.trim().isNotEmpty) ...[
+                              const SizedBox(height: 10),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 8,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: AppTheme.sageSecondary.withValues(
+                                    alpha: 0.1,
+                                  ),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.inventory_2_outlined,
+                                      size: 16,
+                                      color: AppTheme.forestPrimary,
                                     ),
-                                    if (doc.notes != null) ...[
-                                      const SizedBox(height: 8),
-                                      Text(
-                                        doc.notes!,
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        item.consumableSpec!,
                                         style: const TextStyle(
-                                          fontSize: 13,
-                                          color: AppTheme.inkMuted,
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: AppTheme.inkDark,
                                         ),
                                       ),
-                                    ],
+                                    ),
                                   ],
                                 ),
                               ),
-                            );
-                          },
-                        ),
-                ),
-              ],
-            ),
-
-            // TAB 2: Home installations & specs
-            ListView.separated(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 96),
-              itemCount: widget.controller.installations.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 10),
-              itemBuilder: (context, index) {
-                final item = widget.controller.installations[index];
-                return Card(
-                  clipBehavior: Clip.antiAlias,
-                  child: InkWell(
-                    onTap: () => _editInstallation(item),
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  item.name,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 16,
-                                  ),
+                            ],
+                            if (item.notes != null) ...[
+                              const SizedBox(height: 6),
+                              Text(
+                                item.notes!,
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  color: AppTheme.inkDark,
                                 ),
                               ),
-                              const Icon(
-                                Icons.edit_outlined,
-                                size: 18,
-                                color: AppTheme.inkMuted,
+                            ],
+                            if (hasActions) ...[
+                              const SizedBox(height: 12),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: [
+                                  if (item.hasInstallerPhone)
+                                    OutlinedButton.icon(
+                                      onPressed: () => _launchAction(
+                                        () => widget.actionLauncher.callPhone(
+                                          item.installerPhone,
+                                        ),
+                                        'Kan bel-app niet openen voor dit nummer.',
+                                      ),
+                                      icon: const Icon(
+                                        Icons.call_outlined,
+                                        size: 16,
+                                      ),
+                                      label: const Text('Bellen'),
+                                      style: OutlinedButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 12,
+                                          vertical: 8,
+                                        ),
+                                        visualDensity: VisualDensity.compact,
+                                      ),
+                                    ),
+                                  if (item.hasInstallerEmail)
+                                    OutlinedButton.icon(
+                                      onPressed: () => _launchAction(
+                                        () => widget.actionLauncher.sendEmail(
+                                          item.installerEmail!,
+                                          subject: 'Vraag over ${item.name}',
+                                        ),
+                                        'Kan e-mailapp niet openen.',
+                                      ),
+                                      icon: const Icon(
+                                        Icons.mail_outline,
+                                        size: 16,
+                                      ),
+                                      label: const Text('Mailen'),
+                                      style: OutlinedButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 12,
+                                          vertical: 8,
+                                        ),
+                                        visualDensity: VisualDensity.compact,
+                                      ),
+                                    ),
+                                  if (item.hasValidReorderUrl)
+                                    FilledButton.tonalIcon(
+                                      onPressed: () => _launchAction(
+                                        () => widget.actionLauncher.openUrl(
+                                          item.reorderUrl!,
+                                        ),
+                                        'Kan nabestellink niet openen.',
+                                      ),
+                                      icon: const Icon(
+                                        Icons.open_in_new,
+                                        size: 16,
+                                      ),
+                                      label: const Text('Nabestellen'),
+                                      style: FilledButton.styleFrom(
+                                        backgroundColor: AppTheme
+                                            .terracottaAccent
+                                            .withValues(alpha: 0.14),
+                                        foregroundColor:
+                                            AppTheme.terracottaAccent,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 12,
+                                          vertical: 8,
+                                        ),
+                                        visualDensity: VisualDensity.compact,
+                                      ),
+                                    ),
+                                ],
                               ),
                             ],
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            item.brandModel,
-                            style: const TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w500,
-                              color: AppTheme.forestPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            'Installateur: ${item.installerName}${item.installerPhone.isNotEmpty ? ' (${item.installerPhone})' : ''}',
-                            style: const TextStyle(
-                              fontSize: 12.5,
-                              color: AppTheme.inkMuted,
-                            ),
-                          ),
-                          if (item.serialNumber != null)
-                            Text(
-                              'Serienummer: ${item.serialNumber}',
-                              style: const TextStyle(
-                                fontSize: 12.5,
-                                color: AppTheme.inkMuted,
-                              ),
-                            ),
-                          if (item.notes != null) ...[
-                            const SizedBox(height: 6),
-                            Text(
-                              item.notes!,
-                              style: const TextStyle(
-                                fontSize: 12.5,
-                                color: AppTheme.inkDark,
-                              ),
-                            ),
                           ],
-                        ],
+                        ),
                       ),
                     ),
-                  ),
-                );
-              },
-            ),
-          ],
+                  );
+                },
+              ),
+
+              // TAB 3: Huispaspoort (rooms, paint swatches & materials)
+              HuispaspoortTab(controller: widget.controller),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _EditInstallationSheet extends StatefulWidget {
+  const _EditInstallationSheet({
+    required this.controller,
+    required this.installation,
+  });
+
+  final HomeController controller;
+  final HomeInstallation installation;
+
+  @override
+  State<_EditInstallationSheet> createState() => _EditInstallationSheetState();
+}
+
+class _EditInstallationSheetState extends State<_EditInstallationSheet> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _modelCtrl;
+  late final TextEditingController _installerCtrl;
+  late final TextEditingController _phoneCtrl;
+  late final TextEditingController _emailCtrl;
+  late final TextEditingController _serialCtrl;
+  late final TextEditingController _consumableCtrl;
+  late final TextEditingController _reorderUrlCtrl;
+  late final TextEditingController _notesCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    final inst = widget.installation;
+    _modelCtrl = TextEditingController(text: inst.brandModel);
+    _installerCtrl = TextEditingController(text: inst.installerName);
+    _phoneCtrl = TextEditingController(text: inst.installerPhone);
+    _emailCtrl = TextEditingController(text: inst.installerEmail ?? '');
+    _serialCtrl = TextEditingController(text: inst.serialNumber ?? '');
+    _consumableCtrl = TextEditingController(text: inst.consumableSpec ?? '');
+    _reorderUrlCtrl = TextEditingController(text: inst.reorderUrl ?? '');
+    _notesCtrl = TextEditingController(text: inst.notes ?? '');
+  }
+
+  @override
+  void dispose() {
+    _modelCtrl.dispose();
+    _installerCtrl.dispose();
+    _phoneCtrl.dispose();
+    _emailCtrl.dispose();
+    _serialCtrl.dispose();
+    _consumableCtrl.dispose();
+    _reorderUrlCtrl.dispose();
+    _notesCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        20,
+        16,
+        20,
+        MediaQuery.of(context).viewInsets.bottom + 24,
+      ),
+      child: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                widget.installation.name,
+                style: const TextStyle(
+                  fontSize: 19,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 14),
+              TextFormField(
+                controller: _modelCtrl,
+                decoration: const InputDecoration(labelText: 'Merk & type'),
+              ),
+              const SizedBox(height: 10),
+              TextFormField(
+                controller: _serialCtrl,
+                decoration: const InputDecoration(labelText: 'Serienummer'),
+              ),
+              const SizedBox(height: 10),
+              TextFormField(
+                controller: _installerCtrl,
+                decoration: const InputDecoration(labelText: 'Installateur'),
+              ),
+              const SizedBox(height: 10),
+              TextFormField(
+                controller: _phoneCtrl,
+                keyboardType: TextInputType.phone,
+                decoration: const InputDecoration(
+                  labelText: 'Telefoonnummer / servicecontact',
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextFormField(
+                controller: _emailCtrl,
+                keyboardType: TextInputType.emailAddress,
+                decoration: const InputDecoration(
+                  labelText: 'E-mailadres installateur (optioneel)',
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextFormField(
+                controller: _consumableCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Filter- / verbruiksartikel (optioneel)',
+                  hintText: 'Bijv. ISO Coarse + ePM1 (F7) 500x160mm',
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextFormField(
+                controller: _reorderUrlCtrl,
+                keyboardType: TextInputType.url,
+                decoration: const InputDecoration(
+                  labelText: 'Nabestellink (optioneel)',
+                  hintText: 'https://...',
+                ),
+                validator: validateReorderUrlInput,
+              ),
+              const SizedBox(height: 10),
+              TextFormField(
+                controller: _notesCtrl,
+                maxLines: 3,
+                decoration: const InputDecoration(
+                  labelText: 'Notities (bijv. garantiecode)',
+                ),
+              ),
+              const SizedBox(height: 16),
+              FilledButton(
+                onPressed: () async {
+                  if (!_formKey.currentState!.validate()) return;
+                  await widget.controller.updateInstallation(
+                    widget.installation.copyWith(
+                      brandModel: _modelCtrl.text.trim(),
+                      installerName: _installerCtrl.text.trim(),
+                      installerPhone: _phoneCtrl.text.trim(),
+                      installerEmail: _emailCtrl.text.trim().isEmpty
+                          ? null
+                          : _emailCtrl.text.trim(),
+                      consumableSpec: _consumableCtrl.text.trim().isEmpty
+                          ? null
+                          : _consumableCtrl.text.trim(),
+                      reorderUrl: _reorderUrlCtrl.text.trim().isEmpty
+                          ? null
+                          : _reorderUrlCtrl.text.trim(),
+                      serialNumber: _serialCtrl.text.trim().isEmpty
+                          ? null
+                          : _serialCtrl.text.trim(),
+                      notes: _notesCtrl.text.trim().isEmpty
+                          ? null
+                          : _notesCtrl.text.trim(),
+                    ),
+                  );
+                  if (context.mounted) Navigator.of(context).pop();
+                },
+                child: const Text('Gegevens opslaan'),
+              ),
+            ],
+          ),
         ),
       ),
     );

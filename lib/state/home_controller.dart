@@ -5,8 +5,10 @@ import 'package:flutter/foundation.dart';
 import '../data/default_dossier_data.dart';
 import '../data/default_maintenance_tasks.dart';
 import '../data/default_mjop_items.dart';
+import '../data/default_rooms_and_ral.dart';
 import '../models/dossier_item.dart';
 import '../models/home_profile.dart';
+import '../models/house_passport.dart';
 import '../models/maintenance_task.dart';
 import '../models/mjop_models.dart';
 import '../models/seasonal_walkthrough_session.dart';
@@ -26,6 +28,7 @@ class HomeController extends ChangeNotifier {
     _profile = HomeProfile.initial();
     _installations = createDefaultInstallations();
     _dossierDocuments = createDefaultDossierDocuments(_profile.deliveryDate);
+    _passportRooms = createDefaultPassportRooms();
     _usageByTaskId = {'water_quooker_cube': 950};
   }
 
@@ -44,6 +47,7 @@ class HomeController extends ChangeNotifier {
   List<MaintenanceTask> _customTasks = [];
   List<DossierDocument> _dossierDocuments = [];
   List<HomeInstallation> _installations = [];
+  List<HomeRoom> _passportRooms = [];
   Map<String, double> _taskCostOverrides = {};
   List<MjopCapitalItem> _customMjopItems = [];
   Set<String> _disabledDefaultMjopItemIds = {};
@@ -60,6 +64,7 @@ class HomeController extends ChangeNotifier {
   bool get needsOnboarding => !_profile.hasCompletedOnboarding;
   List<DossierDocument> get dossierDocuments =>
       List.unmodifiable(_dossierDocuments);
+  List<HomeRoom> get passportRooms => List.unmodifiable(_passportRooms);
   List<HomeInstallation> get installations => List.unmodifiable(
     _installations.where((inst) {
       switch (inst.id) {
@@ -111,6 +116,9 @@ class HomeController extends ChangeNotifier {
       _customTasks = saved.customTasks;
       _dossierDocuments = saved.dossierDocuments;
       _installations = saved.installations;
+      _passportRooms = List<HomeRoom>.from(
+        saved.passportRooms ?? createDefaultPassportRooms(),
+      );
       _taskCostOverrides = Map<String, double>.from(saved.taskCostOverrides);
       _customMjopItems = List<MjopCapitalItem>.from(saved.customMjopItems);
       _disabledDefaultMjopItemIds = Set<String>.from(
@@ -149,6 +157,7 @@ class HomeController extends ChangeNotifier {
         customTasks: _customTasks,
         dossierDocuments: _dossierDocuments,
         installations: _installations,
+        passportRooms: _passportRooms,
         taskCostOverrides: _taskCostOverrides,
         customMjopItems: _customMjopItems,
         disabledDefaultMjopItemIds: _disabledDefaultMjopItemIds,
@@ -1015,6 +1024,97 @@ class HomeController extends ChangeNotifier {
           : updated;
     }
     _recomputeWeatherAlerts();
+    notifyListeners();
+    await _persist();
+  }
+
+  // --- Huispaspoort ---
+
+  Future<HomeRoom?> addRoom({
+    required String name,
+    String iconName = 'meeting_room',
+  }) async {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) return null;
+    final room = HomeRoom(
+      id: 'room_${DateTime.now().microsecondsSinceEpoch}',
+      name: trimmed,
+      iconName: iconName,
+    );
+    _passportRooms = [..._passportRooms, room];
+    notifyListeners();
+    await _persist();
+    return room;
+  }
+
+  Future<void> renameRoom(
+    String roomId,
+    String newName, {
+    String? iconName,
+  }) async {
+    final trimmed = newName.trim();
+    if (trimmed.isEmpty) return;
+    _passportRooms = _passportRooms
+        .map(
+          (room) => room.id == roomId
+              ? room.copyWith(name: trimmed, iconName: iconName ?? room.iconName)
+              : room,
+        )
+        .toList();
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> deleteRoom(String roomId) async {
+    _passportRooms = _passportRooms.where((r) => r.id != roomId).toList();
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> savePaintSpec(String roomId, PaintColorSpec spec) async {
+    _passportRooms = _passportRooms.map((room) {
+      if (room.id != roomId) return room;
+      final exists = room.paints.any((p) => p.id == spec.id);
+      final updatedPaints = exists
+          ? room.paints.map((p) => p.id == spec.id ? spec : p).toList()
+          : [...room.paints, spec];
+      return room.copyWith(paints: updatedPaints);
+    }).toList();
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> deletePaintSpec(String roomId, String paintId) async {
+    _passportRooms = _passportRooms.map((room) {
+      if (room.id != roomId) return room;
+      return room.copyWith(
+        paints: room.paints.where((p) => p.id != paintId).toList(),
+      );
+    }).toList();
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> saveMaterialSpec(String roomId, MaterialSpec spec) async {
+    _passportRooms = _passportRooms.map((room) {
+      if (room.id != roomId) return room;
+      final exists = room.materials.any((m) => m.id == spec.id);
+      final updatedMaterials = exists
+          ? room.materials.map((m) => m.id == spec.id ? spec : m).toList()
+          : [...room.materials, spec];
+      return room.copyWith(materials: updatedMaterials);
+    }).toList();
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> deleteMaterialSpec(String roomId, String materialId) async {
+    _passportRooms = _passportRooms.map((room) {
+      if (room.id != roomId) return room;
+      return room.copyWith(
+        materials: room.materials.where((m) => m.id != materialId).toList(),
+      );
+    }).toList();
     notifyListeners();
     await _persist();
   }
