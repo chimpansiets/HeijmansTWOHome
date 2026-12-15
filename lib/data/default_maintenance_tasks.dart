@@ -1,0 +1,597 @@
+import '../models/maintenance_task.dart';
+
+/// Complete maintenance catalog for a modern Dutch home across all 7 categories.
+const List<MaintenanceTask> defaultMaintenanceTasks = [
+  // =========================================================================
+  // 1. VENTILATIE (WTW-systeem & Mechanische ventilatie)
+  // =========================================================================
+  MaintenanceTask(
+    id: 'vent_valves_grilles',
+    category: MaintenanceCategory.ventilation,
+    component: 'Ventielen & roosters',
+    title: 'Ventielen & roosters afstoffen',
+    description:
+        'Stof afzuig- en toevoerventielen voorzichtig af met de stofzuiger of een licht vochtige doek.',
+    baseIntervalDays: 60,
+    intervalSummary: 'Elke 1 – 3 maanden',
+    performer: PerformerType.resident,
+    triggerType: TriggerType.calendar,
+    seasonalBundle: SeasonalBundle.none,
+    warningTip:
+        'Draai ventielen niet los of verder open/dicht: dit verstoort de ingeregelde luchtverdeling in huis.',
+    featureFlag: 'wtw',
+  ),
+  MaintenanceTask(
+    id: 'vent_wtw_filter_check',
+    category: MaintenanceCategory.ventilation,
+    component: 'WTW-filters',
+    title: 'WTW-filters controleren en reinigen',
+    description:
+        'Inspecteer de WTW-filters visueel op stof/bouwstof en zuig ze voorzichtig schoon (zie handleiding).',
+    baseIntervalDays: 120,
+    intervalSummary: 'Elke 3 – 6 maanden',
+    performer: PerformerType.resident,
+    triggerType: TriggerType.calendar,
+    seasonalBundle: SeasonalBundle.both,
+    seasonalMonths: [3, 9],
+    warningTip:
+        'In de eerste 6 maanden na oplevering (bouwstof-fase) is extra controle elke 4–6 weken sterk aan te raden.',
+    featureFlag: 'wtw',
+  ),
+  MaintenanceTask(
+    id: 'vent_wtw_filter_replace',
+    category: MaintenanceCategory.ventilation,
+    component: 'WTW-filters',
+    title: 'Volledige WTW-filterset vervangen',
+    description:
+        'Vervang beide filters in de WTW-unit voor optimale luchtkwaliteit en een laag energieverbruik.',
+    baseIntervalDays: 180,
+    intervalSummary: 'Elke 6 maanden (1–2x per jaar)',
+    performer: PerformerType.resident,
+    triggerType: TriggerType.calendar,
+    seasonalBundle: SeasonalBundle.both,
+    seasonalMonths: [4, 10],
+    warningTip:
+        'Nabij een drukke weg of snelweg loopt vervanging op naar 4x per jaar (elke 3 maanden).',
+    featureFlag: 'wtw',
+  ),
+  MaintenanceTask(
+    id: 'vent_wtw_unit_service',
+    category: MaintenanceCategory.ventilation,
+    component: 'WTW-unit & ventielen',
+    title: 'Klein onderhoud, interne reiniging & afstelling',
+    description:
+        'Laat de WTW-unit openen, warmtewisselaar en ventilatoren reinigen en het luchtdebiet controleren.',
+    baseIntervalDays: 730,
+    intervalSummary: 'Elke 2 jaar',
+    performer: PerformerType.installer,
+    triggerType: TriggerType.calendar,
+    seasonalBundle: SeasonalBundle.none,
+    warrantyRequired: true,
+    warningTip:
+        'Bewaar het onderhoudsrapport in het Woningdossier voor de fabrieksgarantie.',
+    featureFlag: 'wtw',
+  ),
+  MaintenanceTask(
+    id: 'vent_ducts_deep_clean',
+    category: MaintenanceCategory.ventilation,
+    component: 'Luchtkanalen & MV-box / WTW-unit',
+    title: 'Mechanische kanaalreiniging & dieptereiniging',
+    description:
+        'Professionele reiniging van de luchtkanalen en dieptereiniging van de WTW-unit of MV-box.',
+    baseIntervalDays: 1460,
+    intervalSummary: 'Elke 3 – 5 jaar',
+    performer: PerformerType.specialist,
+    triggerType: TriggerType.calendar,
+    seasonalBundle: SeasonalBundle.none,
+    featureFlag: 'wtw',
+  ),
+
+  // =========================================================================
+  // 2. VERWARMING & WARMTEPOMP
+  // =========================================================================
+  MaintenanceTask(
+    id: 'heat_outdoor_clear',
+    category: MaintenanceCategory.heating,
+    component: 'Buitenunit',
+    title: 'Buitenunit vrijhouden van bladeren, sneeuw en vuil',
+    description:
+        'Controleer of er minimaal 30–50 cm vrije ruimte rondom de buitenunit is en verwijder blad, sneeuw of takjes.',
+    baseIntervalDays: 30,
+    intervalSummary: 'Maandelijks & na storm/sneeuwval',
+    performer: PerformerType.resident,
+    triggerType: TriggerType.calendar,
+    seasonalBundle: SeasonalBundle.none,
+    signalHint: 'Ook extra controleren na harde storm of sneeuwval.',
+  ),
+  MaintenanceTask(
+    id: 'heat_hydraulic_pressure',
+    category: MaintenanceCategory.heating,
+    component: 'Hydraulisch circuit',
+    title: 'Waterdruk & vuilfilter controleren',
+    description:
+        'Controleer of de waterdruk tussen 1,5 en 2,0 bar ligt (< 1,0 bar geeft storing) en check het magnetisch vuilfilter.',
+    baseIntervalDays: 90,
+    intervalSummary: 'Per kwartaal',
+    performer: PerformerType.resident,
+    triggerType: TriggerType.calendar,
+    seasonalBundle: SeasonalBundle.none,
+    signalHint: 'Direct bijvullen als de waterdruk onder 1,5 bar zakt.',
+    warningTip: 'Normale druk: 1,5 – 2,0 bar. Onder 1,0 bar valt het systeem in storing.',
+  ),
+  MaintenanceTask(
+    id: 'heat_outdoor_rinse',
+    category: MaintenanceCategory.heating,
+    component: 'Buitenunit',
+    title: 'Buitenunit voorzichtig schoonmaken / lamellen afspoelen',
+    description:
+        'Spoel de lamellen voorzichtig af met lauw water op lage druk en maak de omkasting schoon.',
+    baseIntervalDays: 180,
+    intervalSummary: 'Halfjaarlijks (voorjaar & najaar)',
+    performer: PerformerType.resident,
+    triggerType: TriggerType.calendar,
+    seasonalBundle: SeasonalBundle.both,
+    seasonalMonths: [4, 10],
+    warningTip:
+        'Gebruik nooit een hogedrukreiniger: de dunne aluminium lamellen verbuigen direct.',
+  ),
+  MaintenanceTask(
+    id: 'heat_indoor_radiators',
+    category: MaintenanceCategory.heating,
+    component: 'Binnenunit & radiatoren',
+    title: 'Filters binnenunit stofzuigen & radiatoren ontluchten',
+    description:
+        'Stofzuig filters van de binnenunit (bij split-systemen) en ontlucht radiatoren/verdelers aan het begin van het stookseizoen.',
+    baseIntervalDays: 180,
+    intervalSummary: 'Halfjaarlijks – Jaarlijks',
+    performer: PerformerType.resident,
+    triggerType: TriggerType.calendar,
+    seasonalBundle: SeasonalBundle.autumn,
+    seasonalMonths: [10],
+  ),
+  MaintenanceTask(
+    id: 'heat_pump_tech_service',
+    category: MaintenanceCategory.heating,
+    component: 'Warmtepomp (techniek)',
+    title: 'Volledige technische onderhoudsbeurt warmtepomp',
+    description:
+        'Controle van stooklijn, koudemiddelcircuit, elektrische aansluitingen, expansievat en software-updates.',
+    baseIntervalDays: 730,
+    intervalSummary: 'Elke 1 – 2 jaar (vereist voor garantie)',
+    performer: PerformerType.certifiedTech,
+    triggerType: TriggerType.calendar,
+    seasonalBundle: SeasonalBundle.none,
+    warrantyRequired: true,
+    warningTip:
+        'Fabrikanten eisen vaak minimaal 1x per 2 jaar erkend onderhoud om aanspraak te houden op fabrieksgarantie.',
+  ),
+  MaintenanceTask(
+    id: 'heat_hybrid_boiler',
+    category: MaintenanceCategory.heating,
+    component: 'Cv-ketel (hybride)',
+    title: 'Branderschoonmaak, pakkingen & afgascontrole',
+    description:
+        'Volledige inspectie en reiniging van de hybride cv-ketel door een CO-gecertificeerd installateur.',
+    baseIntervalDays: 730,
+    intervalSummary: 'Elke 1 – 2 jaar (modern: 2-jaarlijks)',
+    performer: PerformerType.installer,
+    triggerType: TriggerType.calendar,
+    seasonalBundle: SeasonalBundle.none,
+    warrantyRequired: true,
+    featureFlag: 'hybridHeating',
+  ),
+  MaintenanceTask(
+    id: 'heat_fgas_inspection',
+    category: MaintenanceCategory.heating,
+    component: 'F-gassen controle',
+    title: 'Wettelijke F-gassen lekdichtheidscontrole',
+    description:
+        'Jaarlijkse wettelijke lekcontrole voor warmtepompen met meer dan 5 ton CO₂-equivalent koudemiddel.',
+    baseIntervalDays: 365,
+    intervalSummary: 'Jaarlijks',
+    performer: PerformerType.certifiedTech,
+    triggerType: TriggerType.calendar,
+    seasonalBundle: SeasonalBundle.none,
+    warrantyRequired: true,
+    warningTip:
+        'Alleen verplicht bij > 5 ton CO₂-equivalent; voor de meeste woonhuizen niet van toepassing.',
+    featureFlag: 'largeFgas',
+  ),
+
+  // =========================================================================
+  // 3. ZONNEPANELEN (PV) & OMVORMER
+  // =========================================================================
+  MaintenanceTask(
+    id: 'solar_panels_clean',
+    category: MaintenanceCategory.solar,
+    component: 'Zonnepanelen',
+    title: 'Visuele controle & reinigen met osmosewater',
+    description:
+        'Controleer op vuil, mos of vogelpoep en reinig de panelen uitsluitend met osmosewater zonder schoonmaakmiddelen.',
+    baseIntervalDays: 365,
+    intervalSummary: 'Jaarlijks (vroege voorjaar of najaar)',
+    performer: PerformerType.residentOrPro,
+    triggerType: TriggerType.calendar,
+    seasonalBundle: SeasonalBundle.spring,
+    seasonalMonths: [3, 4],
+    warningTip:
+        'Ga nooit onveilig een schuin dak op en gebruik geen zeep of schurende borstels.',
+    featureFlag: 'solar',
+  ),
+  MaintenanceTask(
+    id: 'solar_inverter_clean',
+    category: MaintenanceCategory.solar,
+    component: 'PV-omvormer',
+    title: 'Stoffilter, koelventilatoren & ventilatieruimte controleren',
+    description:
+        'Maak koelribben en stoffilters stofvrij en houd de ruimte rondom de omvormer vrij voor goede warmteafvoer.',
+    baseIntervalDays: 365,
+    intervalSummary: 'Jaarlijks',
+    performer: PerformerType.residentOrPro,
+    triggerType: TriggerType.calendar,
+    seasonalBundle: SeasonalBundle.spring,
+    seasonalMonths: [4],
+    featureFlag: 'solar',
+  ),
+  MaintenanceTask(
+    id: 'solar_system_check',
+    category: MaintenanceCategory.solar,
+    component: 'PV-installatie',
+    title: 'Controle opbrengst, bekabeling, stekkers & dakverankering',
+    description:
+        'Inspectie van jaaropbrengst, DC-bekabeling, MC4-stekkers, dakverankering en overspanningsbeveiliging.',
+    baseIntervalDays: 365,
+    intervalSummary: 'Jaarlijks',
+    performer: PerformerType.installer,
+    triggerType: TriggerType.calendar,
+    seasonalBundle: SeasonalBundle.none,
+    featureFlag: 'solar',
+  ),
+
+  // =========================================================================
+  // 4. WATER & SANITAIR (Quooker & Waterontharder)
+  // =========================================================================
+  MaintenanceTask(
+    id: 'water_softener_salt',
+    category: MaintenanceCategory.water,
+    component: 'Waterontharder',
+    title: 'Zoutniveau controleren & regeneratiezout bijvullen',
+    description:
+        'Check maandelijks het zoutniveau, vul regeneratiezout bij (elke 4–8 weken) en gebruik periodiek harscleaner.',
+    baseIntervalDays: 42,
+    intervalSummary: 'Check: maandelijks; bijvullen: 4 – 8 weken',
+    performer: PerformerType.resident,
+    triggerType: TriggerType.calendar,
+    seasonalBundle: SeasonalBundle.none,
+    warningTip:
+        'Gebruik uitsluitend speciaal regeneratiezout (tabletten/kristallen) en voorkom zoutbruggen.',
+    featureFlag: 'waterSoftener',
+  ),
+  MaintenanceTask(
+    id: 'water_quooker_perlator',
+    category: MaintenanceCategory.water,
+    component: 'Quooker (perlator)',
+    title: 'Kunststof zeefje ontkalken in schoonmaakazijn',
+    description:
+        'Draai het uiteinde los, haal het kunststof zeefje eruit en leg het 1 uur in een bakje schoonmaakazijn.',
+    baseIntervalDays: 180,
+    intervalSummary: '~2x per jaar of bij zwakkere straal',
+    performer: PerformerType.resident,
+    triggerType: TriggerType.calendar,
+    seasonalBundle: SeasonalBundle.both,
+    seasonalMonths: [4, 10],
+    signalHint: 'Direct uitvoeren bij zwakkere of spetterende waterstraal.',
+    warningTip:
+        'BELANGRIJK: Laat nooit schoonmaakazijn op de metalen/zwarte kraancoating komen — alleen het kunststof zeefje!',
+    featureFlag: 'quooker',
+  ),
+  MaintenanceTask(
+    id: 'water_quooker_cube',
+    category: MaintenanceCategory.water,
+    component: 'Quooker CUBE',
+    title: 'Hygiënische filtervervanging & CO₂-cilinder check',
+    description:
+        'Vervang het Active Carbon & Hollow Fiber filter na 12 maanden of 3.500 liter gekoeld/bruisend water, en wissel lege CO₂-cilinders.',
+    baseIntervalDays: 365,
+    intervalSummary: '12 maanden of 3.500 L (CO₂ bij leeg)',
+    performer: PerformerType.resident,
+    triggerType: TriggerType.usage,
+    seasonalBundle: SeasonalBundle.none,
+    warrantyRequired: true,
+    usageUnit: 'L',
+    usageThreshold: 3500,
+    signalHint: 'Werk regelmatig het geschatte literverbruik bij of vervang direct als de CUBE piept.',
+    featureFlag: 'quookerCube',
+  ),
+  MaintenanceTask(
+    id: 'water_quooker_hitac',
+    category: MaintenanceCategory.water,
+    component: 'Quooker HiTAC-filter',
+    title: 'Actief koolstoffilter in reservoir vervangen',
+    description:
+        'Vervang het HiTAC-filter in het kokendwaterreservoir voor optimale smaak en bescherming tegen kalkaanslag.',
+    baseIntervalDays: 1095,
+    intervalSummary: 'Elke 12 – 60 maanden (o.b.v. waterhardheid)',
+    performer: PerformerType.residentOrPro,
+    triggerType: TriggerType.calendar,
+    seasonalBundle: SeasonalBundle.none,
+    warrantyRequired: true,
+    featureFlag: 'quooker',
+  ),
+  MaintenanceTask(
+    id: 'water_quooker_reservoir',
+    category: MaintenanceCategory.water,
+    component: 'Quooker reservoir',
+    title: 'Intern ontkalken / binnenwerk reviseren',
+    description:
+        'Laat het reservoir openen, intern ontkalken en pakkingen/binnenwerk controleren.',
+    baseIntervalDays: 1460,
+    intervalSummary: 'Elke 3 – 5 jaar (eerder bij > 10 °dH)',
+    performer: PerformerType.installer,
+    triggerType: TriggerType.calendar,
+    seasonalBundle: SeasonalBundle.none,
+    warrantyRequired: true,
+    warningTip: 'Bij hard water (> 10 °dH) zonder waterontharder wordt elke 2–3 jaar aanbevolen.',
+    featureFlag: 'quooker',
+  ),
+
+  // =========================================================================
+  // 5. GROENDAK / SEDUMDAK
+  // =========================================================================
+  MaintenanceTask(
+    id: 'roof_sedum_regular',
+    category: MaintenanceCategory.greenRoof,
+    component: 'Sedumdak (regulier)',
+    title: 'Wieden, bemesten, afvoeren vrijmaken & kale plekken vullen',
+    description:
+        'Verwijder onkruid en boomzaailingen (berk/wilg), bemest met speciale sedummest, maak grindstroken & hemelwaterafvoeren vrij en vul kale plekken aan.',
+    baseIntervalDays: 180,
+    intervalSummary: '2x per jaar: mrt–apr & sep–okt',
+    performer: PerformerType.residentOrPro,
+    triggerType: TriggerType.calendar,
+    seasonalBundle: SeasonalBundle.both,
+    seasonalMonths: [3, 4, 9, 10],
+    warningTip:
+        'Trek boomzaailingen (berk, wilg, esdoorn) altijd met wortel en al uit voordat ze de dakbedekking bereiken.',
+    featureFlag: 'sedumRoof',
+  ),
+  MaintenanceTask(
+    id: 'roof_sedum_watering',
+    category: MaintenanceCategory.greenRoof,
+    component: 'Sedumdak (bewatering)',
+    title: 'Water geven bij langdurige droogte of aanleg',
+    description:
+        'Besproei het sedumdak in de vroege ochtend of avond bij meer dan 3 weken droogte of in de eerste weken na aanleg.',
+    baseIntervalDays: 0,
+    intervalSummary: 'Alleen bij droogte (> 3 weken) / aanleg',
+    performer: PerformerType.resident,
+    triggerType: TriggerType.signal,
+    seasonalBundle: SeasonalBundle.none,
+    signalHint: 'Activeer via "Signaal melden" wanneer het meer dan 3 weken droog is.',
+    featureFlag: 'sedumRoof',
+  ),
+  MaintenanceTask(
+    id: 'roof_sedum_herbs_mow',
+    category: MaintenanceCategory.greenRoof,
+    component: 'Kruiden/bloeiers op dak',
+    title: 'Kruiden & bloeiers maaien en maaisel verwijderen',
+    description:
+        'Maai hoge kruiden of uitgebloeide stengels (indien aanwezig) terug in het vroege voorjaar en voer maaisel af.',
+    baseIntervalDays: 365,
+    intervalSummary: 'Jaarlijks (voorjaar)',
+    performer: PerformerType.resident,
+    triggerType: TriggerType.calendar,
+    seasonalBundle: SeasonalBundle.spring,
+    seasonalMonths: [3, 4],
+    featureFlag: 'sedumRoof',
+  ),
+
+  // =========================================================================
+  // 6. GEBOUWSCHIL, BUITENKANT & TUIN
+  // =========================================================================
+  MaintenanceTask(
+    id: 'ext_paint_inspect',
+    category: MaintenanceCategory.exterior,
+    component: 'Buitenschilderwerk',
+    title: 'Visuele controle op haarscheurtjes, blaasjes & afbladdering',
+    description:
+        'Loop kozijnen, liggende delen en draaiende delen langs op beginnende schades en werk kleine plekjes tijdig bij.',
+    baseIntervalDays: 180,
+    intervalSummary: '2x per jaar (april & oktober)',
+    performer: PerformerType.resident,
+    triggerType: TriggerType.calendar,
+    seasonalBundle: SeasonalBundle.both,
+    seasonalMonths: [4, 10],
+  ),
+  MaintenanceTask(
+    id: 'ext_paint_full',
+    category: MaintenanceCategory.exterior,
+    component: 'Buitenschilderwerk',
+    title: 'Volledig buitenschilderwerkherstel',
+    description:
+        'Grondig schuren, houtrotpreventie, gronden en aflakken van al het buitenhoutwerk.',
+    baseIntervalDays: 2190,
+    intervalSummary: 'Elke 5 – 7 jaar',
+    performer: PerformerType.residentOrPro,
+    triggerType: TriggerType.calendar,
+    seasonalBundle: SeasonalBundle.spring,
+    seasonalMonths: [5],
+  ),
+  MaintenanceTask(
+    id: 'ext_gutters_roofs',
+    category: MaintenanceCategory.exterior,
+    component: 'Dakgoten & platte daken',
+    title: 'Bladeren, mos & slib verwijderen; afvoeren checken',
+    description:
+        'Reinig dakgoten, controleer boldraadroosters en check hemelwaterafvoeren op goede doorstroming.',
+    baseIntervalDays: 365,
+    intervalSummary: '1 – 2x per jaar (verplicht okt/nov)',
+    performer: PerformerType.resident,
+    triggerType: TriggerType.calendar,
+    seasonalBundle: SeasonalBundle.autumn,
+    seasonalMonths: [10, 11],
+    warningTip:
+        'Verplicht in oktober/november na de bladval om overstroming en lekkage in de winter te voorkomen.',
+  ),
+  MaintenanceTask(
+    id: 'ext_frames_vents',
+    category: MaintenanceCategory.exterior,
+    component: 'Kozijnen & gevelroosters',
+    title: 'Kozijnen, sponningen, ventilatieroosters & stootvoegen reinigen',
+    description:
+        'Maak kozijnen en sponningen schoon met mild sopje en controleer of open stootvoegen vrij zijn van spinnenwebben of vuil.',
+    baseIntervalDays: 180,
+    intervalSummary: 'Voorjaar / Najaar',
+    performer: PerformerType.resident,
+    triggerType: TriggerType.calendar,
+    seasonalBundle: SeasonalBundle.both,
+    seasonalMonths: [4, 10],
+  ),
+  MaintenanceTask(
+    id: 'ext_facade_inspect',
+    category: MaintenanceCategory.exterior,
+    component: 'Gevel & voegwerk',
+    title: 'Visuele inspectie op scheuren en krasproef op voegen',
+    description:
+        'Inspecteer het metselwerk na de winter op vorstschade, scheurvorming en doe een lichte krasproef op het voegwerk.',
+    baseIntervalDays: 365,
+    intervalSummary: 'Jaarlijks (februari)',
+    performer: PerformerType.resident,
+    triggerType: TriggerType.calendar,
+    seasonalBundle: SeasonalBundle.spring,
+    seasonalMonths: [2],
+  ),
+  MaintenanceTask(
+    id: 'ext_facade_cleaning',
+    category: MaintenanceCategory.exterior,
+    component: 'Gevelreiniging',
+    title: 'Gevel reinigen bij algenwaas, vocht of mos',
+    description:
+        'Niet op vaste tijd, maar bij algenwaas binnen 1 jaar, een lang vochtig blijvende muur of mos in de goot.',
+    baseIntervalDays: 0,
+    intervalSummary: 'Op basis van signalen',
+    performer: PerformerType.specialist,
+    triggerType: TriggerType.signal,
+    seasonalBundle: SeasonalBundle.none,
+    signalHint: 'Meld dit symptoom wanneer groene aanslag of vochtplekken zichtbaar worden.',
+  ),
+  MaintenanceTask(
+    id: 'ext_seals_hinges',
+    category: MaintenanceCategory.exterior,
+    component: 'Naden, kieren & hang- en sluitwerk',
+    title: 'Tochtstrips & kitnaden checken; scharnieren smeren',
+    description:
+        'Controleer kitnaden, tochtstrips en sponningen op uitdroging en smeer hang- en sluitwerk met teflonspray.',
+    baseIntervalDays: 365,
+    intervalSummary: 'Jaarlijks (najaar)',
+    performer: PerformerType.resident,
+    triggerType: TriggerType.calendar,
+    seasonalBundle: SeasonalBundle.autumn,
+    seasonalMonths: [10],
+  ),
+  MaintenanceTask(
+    id: 'ext_garage_door',
+    category: MaintenanceCategory.exterior,
+    component: 'Garagedeur',
+    title: 'Garagedeur smeren met teflonspray & rubbers checken',
+    description:
+        'Smeer scharnieren, geleiderails en veren van de garagedeur met teflonspray en controleer de afdichtingsrubbers.',
+    baseIntervalDays: 365,
+    intervalSummary: 'Jaarlijks (najaar)',
+    performer: PerformerType.resident,
+    triggerType: TriggerType.calendar,
+    seasonalBundle: SeasonalBundle.autumn,
+    seasonalMonths: [10],
+    featureFlag: 'garageDoor',
+  ),
+  MaintenanceTask(
+    id: 'ext_outdoor_tap',
+    category: MaintenanceCategory.exterior,
+    component: 'Buitenkraan',
+    title: 'Buitenkraan afsluiten en aftappen vóór de vorst',
+    description:
+        'Sluit de binnenafsluiter van de buitenkraan dicht, open de buitenkraan en tap het laatste water af tegen kapotvriezen.',
+    baseIntervalDays: 365,
+    intervalSummary: 'Jaarlijks (november)',
+    performer: PerformerType.resident,
+    triggerType: TriggerType.calendar,
+    seasonalBundle: SeasonalBundle.autumn,
+    seasonalMonths: [11],
+    warningTip: 'Vergeet ook niet tuinslangen en koppelingen los te koppelen vóór de eerste nachtvorst.',
+  ),
+  MaintenanceTask(
+    id: 'ext_terrace_clean',
+    category: MaintenanceCategory.exterior,
+    component: 'Terras',
+    title: 'Groene aanslag verwijderen & voegenzand aanvullen',
+    description:
+        'Reinig tegels met groene zeep of biologische reiniger (geen azijn!) en veeg nieuw voegenzand in de naden.',
+    baseIntervalDays: 365,
+    intervalSummary: 'Jaarlijks (voorjaar)',
+    performer: PerformerType.resident,
+    triggerType: TriggerType.calendar,
+    seasonalBundle: SeasonalBundle.spring,
+    seasonalMonths: [4],
+    warningTip: 'Gebruik géén azijn (tast kalkhoudende tegels en bodemleven aan) en pas op met hogedruk op voegen.',
+  ),
+  MaintenanceTask(
+    id: 'ext_vve_mjop',
+    category: MaintenanceCategory.exterior,
+    component: 'MJOP (VvE)',
+    title: 'Meerjarenonderhoudsplan bouwkundig herzien',
+    description:
+        'Laat het MJOP elke 5 jaar herzien door een bouwkundig keuringsingenieur.',
+    baseIntervalDays: 1825,
+    intervalSummary: 'Elke 5 jaar',
+    performer: PerformerType.specialist,
+    triggerType: TriggerType.calendar,
+    seasonalBundle: SeasonalBundle.none,
+    featureFlag: 'vve',
+  ),
+
+  // =========================================================================
+  // 7. VEILIGHEID & METERKAST
+  // =========================================================================
+  MaintenanceTask(
+    id: 'safe_smoke_detectors',
+    category: MaintenanceCategory.safety,
+    component: 'Rookmelders',
+    title: 'Rookmelders testen via testknop & stofvrij maken',
+    description:
+        'Druk elke 1e maandag van de maand op de testknop van alle (gekoppelde) rookmelders en zuig ze voorzichtig af.',
+    baseIntervalDays: 30,
+    intervalSummary: 'Maandelijks (1e maandag)',
+    performer: PerformerType.resident,
+    triggerType: TriggerType.calendar,
+    seasonalBundle: SeasonalBundle.none,
+  ),
+  MaintenanceTask(
+    id: 'safe_rcd_switches',
+    category: MaintenanceCategory.safety,
+    component: 'Aardlekschakelaars',
+    title: 'Testknop aardlekschakelaars in meterkast indrukken',
+    description:
+        'Test elke aardlekschakelaar met de T-knop (bijv. bij het ingaan van zomer- en wintertijd) om te controleren of deze direct afschakelt.',
+    baseIntervalDays: 180,
+    intervalSummary: 'Halfjaarlijks (zomer- & wintertijd)',
+    performer: PerformerType.resident,
+    triggerType: TriggerType.calendar,
+    seasonalBundle: SeasonalBundle.both,
+    seasonalMonths: [3, 10],
+    warningTip: 'Waarschuw huisgenoten en sla open werk op voordat de stroom kort uitvalt.',
+  ),
+  MaintenanceTask(
+    id: 'safe_fire_extinguisher',
+    category: MaintenanceCategory.safety,
+    component: 'Brandblusser(s)',
+    title: 'Drukmanometer & houdbaarheidsdatum controleren',
+    description:
+        'Controleer of de wijzer in het groene gebied staat, de verzegeling intact is en de houdbaarheidsdatum nog geldig is.',
+    baseIntervalDays: 365,
+    intervalSummary: 'Jaarlijks',
+    performer: PerformerType.resident,
+    triggerType: TriggerType.calendar,
+    seasonalBundle: SeasonalBundle.autumn,
+    seasonalMonths: [10],
+  ),
+];

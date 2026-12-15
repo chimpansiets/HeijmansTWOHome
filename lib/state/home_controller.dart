@@ -1,0 +1,514 @@
+import 'package:flutter/foundation.dart';
+
+import '../data/default_dossier_data.dart';
+import '../data/default_maintenance_tasks.dart';
+import '../models/dossier_item.dart';
+import '../models/home_profile.dart';
+import '../models/maintenance_task.dart';
+import '../services/home_repository.dart';
+
+class HomeController extends ChangeNotifier {
+  HomeController({HomeRepository? repository})
+    : _repository = repository ?? HomeRepository() {
+    _profile = HomeProfile.initial();
+    _installations = createDefaultInstallations();
+    _dossierDocuments = createDefaultDossierDocuments(_profile.deliveryDate);
+    _usageByTaskId = {'water_quooker_cube': 950};
+  }
+
+  final HomeRepository _repository;
+
+  bool _isLoaded = false;
+  late HomeProfile _profile;
+  Map<String, List<MaintenanceLogEntry>> _logsByTaskId = {};
+  Map<String, double> _usageByTaskId = {};
+  List<MaintenanceTask> _customTasks = [];
+  List<DossierDocument> _dossierDocuments = [];
+  List<HomeInstallation> _installations = [];
+
+  bool get isLoaded => _isLoaded;
+  HomeProfile get profile => _profile;
+  bool get needsOnboarding => !_profile.hasCompletedOnboarding;
+  List<DossierDocument> get dossierDocuments =>
+      List.unmodifiable(_dossierDocuments);
+  List<HomeInstallation> get installations => List.unmodifiable(
+    _installations.where((inst) {
+      switch (inst.id) {
+        case 'inst_wtw':
+          return _profile.hasWtw;
+        case 'inst_solar':
+          return _profile.hasSolarPanels;
+        case 'inst_quooker':
+          return _profile.hasQuooker;
+        case 'inst_softener':
+          return _profile.hasWaterSoftener;
+        case 'inst_sedum':
+          return _profile.hasSedumRoof;
+        default:
+          return true;
+      }
+    }),
+  );
+  List<MaintenanceTask> get customTasks => List.unmodifiable(_customTasks);
+
+  Future<void> init() async {
+    final saved = await _repository.load();
+    if (saved != null) {
+      _profile = saved.profile;
+      _logsByTaskId = saved.logsByTaskId;
+      _usageByTaskId = saved.usageByTaskId;
+      _customTasks = saved.customTasks;
+      _dossierDocuments = saved.dossierDocuments;
+      _installations = saved.installations;
+    }
+    _isLoaded = true;
+    notifyListeners();
+  }
+
+  Future<void> _persist() async {
+    await _repository.save(
+      PersistedHomeState(
+        profile: _profile,
+        logsByTaskId: _logsByTaskId,
+        usageByTaskId: _usageByTaskId,
+        customTasks: _customTasks,
+        dossierDocuments: _dossierDocuments,
+        installations: _installations,
+      ),
+    );
+  }
+
+  /// Counts how many tasks would be active for a draft [HomeProfile] (used in onboarding preview).
+  int previewTaskCountFor(HomeProfile draft) {
+    final allTasks = [...defaultMaintenanceTasks, ..._customTasks];
+    return allTasks.where((t) => _isTaskEnabledFor(t, draft)).length;
+  }
+
+  bool _isTaskEnabled(MaintenanceTask task) =>
+      _isTaskEnabledFor(task, _profile);
+
+  bool _isTaskEnabledFor(MaintenanceTask task, HomeProfile targetProfile) {
+    switch (task.featureFlag) {
+      case null:
+        return true;
+      case 'wtw':
+        return targetProfile.hasWtw;
+      case 'hybridHeating':
+        return targetProfile.heatingType == HeatingType.hybridHeatPump;
+      case 'largeFgas':
+        return targetProfile.hasLargeFgasSystem;
+      case 'solar':
+        return targetProfile.hasSolarPanels;
+      case 'waterSoftener':
+        return targetProfile.hasWaterSoftener;
+      case 'quooker':
+        return targetProfile.hasQuooker;
+      case 'quookerCube':
+        return targetProfile.hasQuooker && targetProfile.hasQuookerCube;
+      case 'sedumRoof':
+        return targetProfile.hasSedumRoof;
+      case 'garageDoor':
+        return targetProfile.hasGarageDoor;
+      case 'vve':
+        return targetProfile.hasVve;
+      default:
+        return true;
+    }
+  }
+
+  /// All active maintenance tasks dynamically evaluated against [HomeProfile].
+  List<EvaluatedMaintenanceTask> get evaluatedTasks {
+    final now = DateTime.now();
+    final allTasks = [...defaultMaintenanceTasks, ..._customTasks];
+    final result = <EvaluatedMaintenanceTask>[];
+
+    for (final task in allTasks) {
+      if (!_isTaskEnabled(task)) continue;
+      result.add(_evaluateTask(task, now));
+    }
+
+    result.sort((a, b) {
+      final urgencyOrder = a.urgency.index.compareTo(b.urgency.index);
+      if (urgencyOrder != 0) return urgencyOrder;
+      final aDate = a.nextDueDate;
+      final bDate = b.nextDueDate;
+      if (aDate != null && bDate != null) {
+        return aDate.compareTo(bDate);
+      }
+      if (aDate != null) return -1;
+      if (bDate != null) return 1;
+      return a.task.title.compareTo(b.task.title);
+    });
+
+    return result;
+  }
+
+  EvaluatedMaintenanceTask? findTaskById(String taskId) {
+    for (final item in evaluatedTasks) {
+      if (item.task.id == taskId) return item;
+    }
+    return null;
+  }
+
+  List<EvaluatedMaintenanceTask> get urgentTasks => evaluatedTasks
+      .where(
+        (t) =>
+            t.urgency == TaskUrgency.overdue ||
+            t.urgency == TaskUrgency.dueSoon,
+      )
+      .toList();
+
+  List<EvaluatedMaintenanceTask> get overdueTasks =>
+      evaluatedTasks.where((t) => t.urgency == TaskUrgency.overdue).toList();
+
+  List<EvaluatedMaintenanceTask> get warrantyTasks =>
+      evaluatedTasks.where((t) => t.task.warrantyRequired).toList();
+
+  List<EvaluatedMaintenanceTask> tasksForSeason(SeasonalBundle season) {
+    return evaluatedTasks.where((t) {
+      if (season == SeasonalBundle.spring) {
+        return t.task.seasonalBundle.includesSpring;
+      }
+      if (season == SeasonalBundle.autumn) {
+        return t.task.seasonalBundle.includesAutumn;
+      }
+      return false;
+    }).toList();
+  }
+
+  /// Overall maintenance health score from 0 to 100.
+  int get healthScore {
+    final calendarTasks = evaluatedTasks
+        .where((t) => t.urgency != TaskUrgency.onSignal)
+        .toList();
+    if (calendarTasks.isEmpty) return 100;
+    final overdueCount = calendarTasks
+        .where((t) => t.urgency == TaskUrgency.overdue)
+        .length;
+    final dueSoonCount = calendarTasks
+        .where((t) => t.urgency == TaskUrgency.dueSoon)
+        .length;
+    final penalty = (overdueCount * 10) + (dueSoonCount * 3);
+    return (100 - penalty).clamp(25, 100);
+  }
+
+  EvaluatedMaintenanceTask _evaluateTask(MaintenanceTask task, DateTime now) {
+    final logs = List<MaintenanceLogEntry>.from(_logsByTaskId[task.id] ?? [])
+      ..sort((a, b) => b.completedAt.compareTo(a.completedAt));
+    final lastCompleted = logs.isNotEmpty ? logs.first.completedAt : null;
+    final currentUsage = _usageByTaskId[task.id] ?? 0;
+
+    final dynamicCalc = _computeDynamicInterval(task, now);
+    final effectiveDays = dynamicCalc.$1;
+    final effectiveLabel = dynamicCalc.$2;
+    final dynamicReason = dynamicCalc.$3;
+
+    if (effectiveDays <= 0) {
+      return EvaluatedMaintenanceTask(
+        task: task,
+        effectiveIntervalDays: 0,
+        effectiveIntervalLabel: effectiveLabel,
+        dynamicReason: dynamicReason,
+        lastCompletedAt: lastCompleted,
+        nextDueDate: null,
+        urgency: TaskUrgency.onSignal,
+        logs: logs,
+        currentUsage: currentUsage,
+      );
+    }
+
+    final anchorDate = lastCompleted ?? _profile.deliveryDate;
+    final nextDue = anchorDate.add(Duration(days: effectiveDays));
+    final startOfToday = DateTime(now.year, now.month, now.day);
+    final dueDay = DateTime(nextDue.year, nextDue.month, nextDue.day);
+    final daysRemaining = dueDay.difference(startOfToday).inDays;
+
+    final leadWindow = task.warrantyRequired
+        ? _profile.warrantyLeadDays
+        : (effectiveDays <= 45 ? 7 : 21);
+
+    TaskUrgency urgency;
+    if (daysRemaining < 0) {
+      urgency = TaskUrgency.overdue;
+    } else if (daysRemaining <= leadWindow) {
+      urgency = TaskUrgency.dueSoon;
+    } else {
+      urgency = TaskUrgency.upcoming;
+    }
+
+    // Usage-based override (e.g. Quooker CUBE 3500 L filter)
+    final threshold = task.usageThreshold;
+    if (threshold != null && threshold > 0) {
+      final ratio = currentUsage / threshold;
+      if (ratio >= 1.0) {
+        urgency = TaskUrgency.overdue;
+      } else if (ratio >= 0.85 && urgency == TaskUrgency.upcoming) {
+        urgency = TaskUrgency.dueSoon;
+      }
+    }
+
+    return EvaluatedMaintenanceTask(
+      task: task,
+      effectiveIntervalDays: effectiveDays,
+      effectiveIntervalLabel: effectiveLabel,
+      dynamicReason: dynamicReason,
+      lastCompletedAt: lastCompleted,
+      nextDueDate: nextDue,
+      urgency: urgency,
+      logs: logs,
+      currentUsage: currentUsage,
+    );
+  }
+
+  /// Returns (effectiveIntervalDays, humanLabel, optionalDynamicReason).
+  (int, String, String?) _computeDynamicInterval(
+    MaintenanceTask task,
+    DateTime now,
+  ) {
+    final inDustPhase = _profile.isInConstructionDustPhase(now);
+
+    switch (task.id) {
+      case 'vent_valves_grilles':
+        if (inDustPhase) {
+          return (
+            30,
+            'Elke maand (bouwstof-fase)',
+            'Versneld in de eerste 6 maanden na oplevering door bouwstof.',
+          );
+        }
+        return (task.baseIntervalDays, task.intervalSummary, null);
+
+      case 'vent_wtw_filter_check':
+        if (inDustPhase) {
+          return (
+            45,
+            'Elke 6 weken (bouwstof-fase)',
+            'Eerste 6 maanden na oplevering: filters raken sneller verzadigd door bouwstof.',
+          );
+        }
+        return (task.baseIntervalDays, task.intervalSummary, null);
+
+      case 'vent_wtw_filter_replace':
+        if (_profile.nearBusyRoad) {
+          return (
+            90,
+            'Elke 3 maanden (4x per jaar)',
+            'Woning ligt nabij drukke weg/snelweg: fijnstof vraagt om 4x per jaar vervangen.',
+          );
+        }
+        return (task.baseIntervalDays, task.intervalSummary, null);
+
+      case 'water_softener_salt':
+        if (_profile.waterHardnessDh >= 11) {
+          return (
+            28,
+            'Elke 4 weken bijvullen',
+            'Lokale waterhardheid (${_profile.waterHardnessDh.toStringAsFixed(1)} °dH) is hoog.',
+          );
+        }
+        if (_profile.waterHardnessDh < 7) {
+          return (
+            56,
+            'Elke 8 weken bijvullen',
+            'Relatief zacht water (${_profile.waterHardnessDh.toStringAsFixed(1)} °dH).',
+          );
+        }
+        return (
+          42,
+          'Elke 6 weken bijvullen',
+          'Afgestemd op gemiddelde waterhardheid (${_profile.waterHardnessDh.toStringAsFixed(1)} °dH).',
+        );
+
+      case 'water_quooker_hitac':
+        if (_profile.hasWaterSoftener) {
+          return (
+            1460,
+            'Elke 48 maanden',
+            'Waterontharder actief: lager kalkgehalte verlengt de levensduur van het HiTAC-filter.',
+          );
+        }
+        if (_profile.waterHardnessDh >= 11) {
+          return (
+            365,
+            'Elke 12 maanden',
+            'Hard water (${_profile.waterHardnessDh.toStringAsFixed(1)} °dH) zonder waterontharder.',
+          );
+        }
+        if (_profile.waterHardnessDh >= 7) {
+          return (
+            1095,
+            'Elke 36 maanden',
+            'Gemiddelde waterhardheid (${_profile.waterHardnessDh.toStringAsFixed(1)} °dH).',
+          );
+        }
+        return (
+          1825,
+          'Elke 60 maanden',
+          'Zacht water (${_profile.waterHardnessDh.toStringAsFixed(1)} °dH).',
+        );
+
+      case 'water_quooker_reservoir':
+        if (!_profile.hasWaterSoftener && _profile.waterHardnessDh > 10) {
+          return (
+            1095,
+            'Elke 3 jaar',
+            'Water > 10 °dH zonder ontharder: eerder intern ontkalken aanbevolen.',
+          );
+        }
+        return (
+          1825,
+          'Elke 5 jaar',
+          _profile.hasWaterSoftener
+              ? 'Waterontharder beschermt het reservoir tegen kalkaanslag.'
+              : null,
+        );
+
+      case 'roof_sedum_regular':
+        if (_profile.manyTreesNearby) {
+          return (
+            120,
+            '3x per jaar (mrt–apr, sep–okt + extra nov)',
+            'Veel bomen rondom de woning: extra blad- en afvoercheck in november.',
+          );
+        }
+        return (task.baseIntervalDays, task.intervalSummary, null);
+
+      case 'ext_gutters_roofs':
+        if (_profile.manyTreesNearby) {
+          return (
+            180,
+            '2x per jaar (voorjaar & okt/nov)',
+            'Veel bomen rondom de woning: vaker bladeren en mos verwijderen.',
+          );
+        }
+        return (task.baseIntervalDays, task.intervalSummary, null);
+
+      default:
+        return (task.baseIntervalDays, task.intervalSummary, null);
+    }
+  }
+
+  Future<void> updateProfile(HomeProfile updated) async {
+    _profile = updated;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> completeOnboarding(HomeProfile configuredProfile) async {
+    _profile = configuredProfile.copyWith(hasCompletedOnboarding: true);
+    if (_logsByTaskId.isEmpty) {
+      _dossierDocuments = createDefaultDossierDocuments(_profile.deliveryDate);
+    }
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> reopenOnboarding() async {
+    _profile = _profile.copyWith(hasCompletedOnboarding: false);
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> completeTask({
+    required String taskId,
+    required String performedBy,
+    DateTime? completedAt,
+    String? notes,
+    double? costEuro,
+    bool saveToDossier = false,
+    String? documentTitle,
+    String? documentReference,
+  }) async {
+    final timestamp = completedAt ?? DateTime.now();
+    final task = findTaskById(taskId)?.task;
+    String? dossierDocId;
+
+    if (saveToDossier && task != null) {
+      dossierDocId = 'doc_${timestamp.millisecondsSinceEpoch}';
+      final doc = DossierDocument(
+        id: dossierDocId,
+        title: (documentTitle != null && documentTitle.trim().isNotEmpty)
+            ? documentTitle.trim()
+            : 'Onderhoud: ${task.component}',
+        type: task.warrantyRequired
+            ? DossierDocumentType.maintenanceReport
+            : DossierDocumentType.invoice,
+        categoryName: task.category.label,
+        date: timestamp,
+        provider: performedBy,
+        referenceNumber: documentReference?.trim().isEmpty ?? true
+            ? null
+            : documentReference!.trim(),
+        notes: notes?.trim().isEmpty ?? true ? null : notes!.trim(),
+        linkedTaskId: taskId,
+      );
+      _dossierDocuments = [doc, ..._dossierDocuments];
+    }
+
+    final entry = MaintenanceLogEntry(
+      id: 'log_${timestamp.millisecondsSinceEpoch}',
+      completedAt: timestamp,
+      performedBy: performedBy,
+      notes: notes?.trim().isEmpty ?? true ? null : notes!.trim(),
+      costEuro: costEuro,
+      dossierItemId: dossierDocId,
+    );
+
+    final existing = List<MaintenanceLogEntry>.from(
+      _logsByTaskId[taskId] ?? [],
+    );
+    existing.insert(0, entry);
+    _logsByTaskId[taskId] = existing;
+
+    // Reset usage meter when a usage-triggered task (e.g. Quooker CUBE filter) is completed
+    if (task?.usageThreshold != null) {
+      _usageByTaskId[taskId] = 0;
+    }
+
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> updateUsage(String taskId, double newValue) async {
+    _usageByTaskId[taskId] = newValue.clamp(0, 100000);
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> addCustomTask(MaintenanceTask task) async {
+    _customTasks = [..._customTasks, task];
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> deleteCustomTask(String taskId) async {
+    _customTasks = _customTasks.where((t) => t.id != taskId).toList();
+    _logsByTaskId.remove(taskId);
+    _usageByTaskId.remove(taskId);
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> addDossierDocument(DossierDocument doc) async {
+    _dossierDocuments = [doc, ..._dossierDocuments];
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> deleteDossierDocument(String id) async {
+    _dossierDocuments = _dossierDocuments.where((d) => d.id != id).toList();
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> updateInstallation(HomeInstallation updated) async {
+    _installations = _installations
+        .map((item) => item.id == updated.id ? updated : item)
+        .toList();
+    notifyListeners();
+    await _persist();
+  }
+
+  List<DossierDocument> documentsForTask(String taskId) =>
+      _dossierDocuments.where((d) => d.linkedTaskId == taskId).toList();
+}
