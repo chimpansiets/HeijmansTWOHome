@@ -159,6 +159,7 @@ class MaintenanceTask {
     this.signalHint,
     this.isCustom = false,
     this.featureFlag,
+    this.defaultEstimatedCostEuro,
   });
 
   final String id;
@@ -191,6 +192,9 @@ class MaintenanceTask {
   /// Links a task to an optional installation toggle in [HomeProfile].
   final String? featureFlag;
 
+  /// Optional baseline cost estimate in EUR for MJOP projections.
+  final double? defaultEstimatedCostEuro;
+
   Map<String, dynamic> toJson() => {
         'id': id,
         'category': category.name,
@@ -210,6 +214,7 @@ class MaintenanceTask {
         'signalHint': signalHint,
         'isCustom': isCustom,
         'featureFlag': featureFlag,
+        'defaultEstimatedCostEuro': defaultEstimatedCostEuro,
       };
 
   factory MaintenanceTask.fromJson(Map<String, dynamic> json) {
@@ -248,6 +253,8 @@ class MaintenanceTask {
       signalHint: json['signalHint'] as String?,
       isCustom: json['isCustom'] as bool? ?? false,
       featureFlag: json['featureFlag'] as String?,
+      defaultEstimatedCostEuro: (json['defaultEstimatedCostEuro'] as num?)
+          ?.toDouble(),
     );
   }
 }
