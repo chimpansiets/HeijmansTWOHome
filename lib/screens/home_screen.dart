@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 
+import '../models/delivery_defect.dart';
 import '../models/maintenance_task.dart';
 import '../state/home_controller.dart';
 import '../theme/app_theme.dart';
@@ -8,6 +9,7 @@ import '../widgets/symptom_sheet.dart';
 import '../widgets/task_card.dart';
 import '../widgets/task_detail_sheet.dart';
 import '../widgets/weather_alert_card.dart';
+import 'aftercare_screen.dart';
 import 'budget_mjop_screen.dart';
 import 'seasonal_walkthrough_screen.dart';
 
@@ -29,6 +31,11 @@ class HomeScreen extends StatelessWidget {
     final warrantyTasks = controller.warrantyTasks;
     final weatherAlerts = controller.activeWeatherAlerts;
     final inDustPhase = profile.isInConstructionDustPhase();
+    final openDefects = controller.openDeliveryDefects;
+    final hasApproachingMilestone = controller.hasApproachingAftercareMilestone;
+    final showAftercareBanner =
+        openDefects.isNotEmpty || hasApproachingMilestone;
+    final nextMilestone = controller.nextRelevantAftercareMilestone;
     final dateFmt = DateFormat('d MMM yyyy', 'nl_NL');
 
     final now = DateTime.now();
@@ -196,6 +203,22 @@ class HomeScreen extends StatelessWidget {
                       color: AppTheme.terracottaAccent,
                     ),
                   ],
+                ),
+              ),
+            ),
+          ],
+
+          // Opleverpunten & Nazorg alert banner
+          if (showAftercareBanner) ...[
+            const SizedBox(height: 14),
+            _AftercareAlertBanner(
+              openCount: openDefects.length,
+              hasApproachingMilestone: hasApproachingMilestone,
+              nextMilestone: nextMilestone,
+              dateFmt: dateFmt,
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => AftercareScreen(controller: controller),
                 ),
               ),
             ),
@@ -585,6 +608,93 @@ class _HeroMetric extends StatelessWidget {
                 fontWeight: FontWeight.w500,
               ),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AftercareAlertBanner extends StatelessWidget {
+  const _AftercareAlertBanner({
+    required this.openCount,
+    required this.hasApproachingMilestone,
+    required this.nextMilestone,
+    required this.dateFmt,
+    required this.onTap,
+  });
+
+  final int openCount;
+  final bool hasApproachingMilestone;
+  final AftercareMilestone? nextMilestone;
+  final DateFormat dateFmt;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final isUrgent = hasApproachingMilestone && openCount > 0;
+    final accent = isUrgent
+        ? AppTheme.statusOverdue
+        : (hasApproachingMilestone
+              ? AppTheme.statusSoon
+              : AppTheme.forestPrimary);
+
+    final parts = <String>[
+      if (openCount > 0)
+        '$openCount openstaand${openCount == 1 ? ' opleverpunt' : 'e opleverpunten'}'
+      else
+        'Geen openstaande punten',
+      if (nextMilestone != null)
+        nextMilestone!.isApproaching
+            ? (nextMilestone!.daysRemaining == 0
+                  ? '${nextMilestone!.title.split(':').first} is vandaag'
+                  : 'Mijlpaal over ${nextMilestone!.daysRemaining} ${nextMilestone!.daysRemaining == 1 ? 'dag' : 'dagen'} (${dateFmt.format(nextMilestone!.targetDate)})')
+            : 'Volgende mijlpaal: ${dateFmt.format(nextMilestone!.targetDate)}',
+    ];
+
+    return InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: accent.withValues(alpha: 0.1),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: accent.withValues(alpha: 0.32)),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              isUrgent
+                  ? Icons.warning_amber_rounded
+                  : Icons.checklist_rtl_rounded,
+              color: accent,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Opleverpunten & Nazorg',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 13.5,
+                      color: AppTheme.inkDark,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    parts.join(' • '),
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: AppTheme.inkDark.withValues(alpha: 0.8),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Icon(Icons.chevron_right_rounded, color: accent),
           ],
         ),
       ),
