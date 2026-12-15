@@ -1,0 +1,25 @@
+schema: spec-driven
+
+context: |
+  Language: en
+  All OpenSpec artifacts (proposals, specs, design docs, and tasks) MUST be written in English.
+  Keep OpenSpec structural headings and SHALL/MUST keywords in English.
+  All user-facing Flutter app UI copy, labels, notifications, and Dutch housing terminology described in specs remain in Dutch (nl_NL).
+
+  Project: Heijmans TWO Home — Flutter app for managing a modern Dutch Heijmans TWO new-build home.
+  Tech stack: Flutter (Dart ^3.13.1), material_ui + cupertino_ui, intl (nl_NL), shared_preferences (JSON state under key heijmans_two_home_state_v1).
+  Architecture: Single ChangeNotifier state layer (lib/state/home_controller.dart), JSON persistence (lib/services/home_repository.dart), immutable models (lib/models/), static catalogs (lib/data/), 4-tab AppShell (Overzicht, Onderhoud, Dossier, Woning) + 3-step OnboardingScreen, warm architectural AppTheme (lib/theme/app_theme.dart).
+  Testing: flutter analyze && flutter test.
+githubCopilot:
+  cloudAgent: false
+skillsScope: project
+
+rules:
+  specs:
+    - Write specs in English using SHALL/MUST and Given/When/Then scenarios.
+    - Keep user-facing app labels and copy in Dutch (nl_NL) when specifying observable UI text.
+    - Keep specs focused on observable behavior, not internal Dart class or package names.
+  design:
+    - Ground technical designs in the existing Flutter architecture (HomeController, HomeRepository, AppTheme, SharedPreferences) and preserve backward-compatible JSON persistence.
+  tasks:
+    - Include verification criteria (e.g., flutter test, flutter analyze, observable checks) in each task item.
