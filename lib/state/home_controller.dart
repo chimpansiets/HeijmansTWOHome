@@ -5,6 +5,7 @@ import '../data/default_maintenance_tasks.dart';
 import '../models/dossier_item.dart';
 import '../models/home_profile.dart';
 import '../models/maintenance_task.dart';
+import '../models/seasonal_walkthrough_session.dart';
 import '../services/home_repository.dart';
 
 class HomeController extends ChangeNotifier {
@@ -25,6 +26,7 @@ class HomeController extends ChangeNotifier {
   List<MaintenanceTask> _customTasks = [];
   List<DossierDocument> _dossierDocuments = [];
   List<HomeInstallation> _installations = [];
+  SeasonalWalkthroughSession? _activeWalkthrough;
 
   bool get isLoaded => _isLoaded;
   HomeProfile get profile => _profile;
@@ -60,6 +62,12 @@ class HomeController extends ChangeNotifier {
       _customTasks = saved.customTasks;
       _dossierDocuments = saved.dossierDocuments;
       _installations = saved.installations;
+      final loadedWalkthrough = saved.activeWalkthrough;
+      _activeWalkthrough =
+          (loadedWalkthrough != null && !loadedWalkthrough.isStale())
+          ? loadedWalkthrough
+          : null;
+      _pruneActiveWalkthrough();
     }
     _isLoaded = true;
     notifyListeners();
@@ -74,6 +82,7 @@ class HomeController extends ChangeNotifier {
         customTasks: _customTasks,
         dossierDocuments: _dossierDocuments,
         installations: _installations,
+        activeWalkthrough: _activeWalkthrough,
       ),
     );
   }
@@ -390,6 +399,7 @@ class HomeController extends ChangeNotifier {
 
   Future<void> updateProfile(HomeProfile updated) async {
     _profile = updated;
+    _pruneActiveWalkthrough();
     notifyListeners();
     await _persist();
   }
@@ -399,6 +409,7 @@ class HomeController extends ChangeNotifier {
     if (_logsByTaskId.isEmpty) {
       _dossierDocuments = createDefaultDossierDocuments(_profile.deliveryDate);
     }
+    _pruneActiveWalkthrough();
     notifyListeners();
     await _persist();
   }
@@ -485,6 +496,7 @@ class HomeController extends ChangeNotifier {
     _customTasks = _customTasks.where((t) => t.id != taskId).toList();
     _logsByTaskId.remove(taskId);
     _usageByTaskId.remove(taskId);
+    _pruneActiveWalkthrough();
     notifyListeners();
     await _persist();
   }
@@ -511,4 +523,213 @@ class HomeController extends ChangeNotifier {
 
   List<DossierDocument> documentsForTask(String taskId) =>
       _dossierDocuments.where((d) => d.linkedTaskId == taskId).toList();
+
+  // --- Seasonal Walkthrough ---
+
+  SeasonalWalkthroughSession? get activeWalkthrough =>
+      (_activeWalkthrough != null && !_activeWalkthrough!.isStale())
+      ? _activeWalkthrough
+      : null;
+
+  SeasonalWalkthroughSession? activeWalkthroughFor(SeasonalBundle season) {
+    final session = activeWalkthrough;
+    if (session == null || session.season != season) return null;
+    return session;
+  }
+
+  EvaluatedMaintenanceTask? get currentWalkthroughTask {
+    final taskId = activeWalkthrough?.currentTaskId;
+    if (taskId == null) return null;
+    return findTaskById(taskId);
+  }
+
+  void _pruneActiveWalkthrough() {
+    final session = _activeWalkthrough;
+    if (session == null) return;
+    if (session.isStale()) {
+      _activeWalkthrough = null;
+      return;
+    }
+
+    final activeIds = evaluatedTasks.map((e) => e.task.id).toSet();
+    final prunedTaskIds = session.taskIds.where(activeIds.contains).toList();
+    if (prunedTaskIds.isEmpty) {
+      _activeWalkthrough = null;
+      return;
+    }
+
+    final prefixLength = session.currentIndex.clamp(0, session.taskIds.length);
+    final removedBeforeCurrent = session.taskIds
+        .take(prefixLength)
+        .where((id) => !activeIds.contains(id))
+        .length;
+    final adjustedIndex = (session.currentIndex - removedBeforeCurrent).clamp(
+      0,
+      prunedTaskIds.length,
+    );
+
+    _activeWalkthrough = session.copyWith(
+      taskIds: prunedTaskIds,
+      currentIndex: adjustedIndex,
+      completedTaskIds: session.completedTaskIds
+          .where(activeIds.contains)
+          .toList(),
+      skippedTaskIds: session.skippedTaskIds.where(activeIds.contains).toList(),
+    );
+  }
+
+  Future<SeasonalWalkthroughSession?> startSeasonalWalkthrough(
+    SeasonalBundle season, {
+    bool forceRestart = false,
+  }) async {
+    if (!forceRestart && activeWalkthroughFor(season) != null) {
+      _pruneActiveWalkthrough();
+      if (_activeWalkthrough != null) {
+        notifyListeners();
+        await _persist();
+        return _activeWalkthrough;
+      }
+    }
+
+    final orderedTasks = List<EvaluatedMaintenanceTask>.from(
+      tasksForSeason(season),
+    )..sort((a, b) {
+        final diyOrder = (a.task.performer.isDiy ? 0 : 1).compareTo(
+          b.task.performer.isDiy ? 0 : 1,
+        );
+        if (diyOrder != 0) return diyOrder;
+        final urgencyOrder = a.urgency.index.compareTo(b.urgency.index);
+        if (urgencyOrder != 0) return urgencyOrder;
+        final categoryOrder = a.task.category.index.compareTo(
+          b.task.category.index,
+        );
+        if (categoryOrder != 0) return categoryOrder;
+        return a.task.title.compareTo(b.task.title);
+      });
+
+    _activeWalkthrough = SeasonalWalkthroughSession(
+      season: season,
+      taskIds: orderedTasks.map((t) => t.task.id).toList(),
+      currentIndex: 0,
+      completedTaskIds: const [],
+      skippedTaskIds: const [],
+      sessionTotalCostEuro: 0,
+      startedAt: DateTime.now(),
+    );
+    notifyListeners();
+    await _persist();
+    return _activeWalkthrough;
+  }
+
+  Future<void> completeCurrentWalkthroughTask({
+    String? performedBy,
+    DateTime? completedAt,
+    String? notes,
+    double? costEuro,
+    bool saveToDossier = false,
+    String? documentTitle,
+    String? documentReference,
+  }) async {
+    final session = activeWalkthrough;
+    final taskId = session?.currentTaskId;
+    if (session == null || taskId == null) return;
+
+    final evaluated = findTaskById(taskId);
+    final effectivePerformer =
+        (performedBy != null && performedBy.trim().isNotEmpty)
+        ? performedBy.trim()
+        : (evaluated?.task.performer.label ?? 'Bewoner');
+
+    final updatedCompleted = session.completedTaskIds.contains(taskId)
+        ? session.completedTaskIds
+        : [...session.completedTaskIds, taskId];
+    final updatedSkipped = session.skippedTaskIds
+        .where((id) => id != taskId)
+        .toList();
+    final addedCost = (costEuro != null && costEuro > 0) ? costEuro : 0.0;
+
+    _activeWalkthrough = session.copyWith(
+      currentIndex: (session.currentIndex + 1).clamp(0, session.taskIds.length),
+      completedTaskIds: updatedCompleted,
+      skippedTaskIds: updatedSkipped,
+      sessionTotalCostEuro: session.sessionTotalCostEuro + addedCost,
+    );
+
+    await completeTask(
+      taskId: taskId,
+      performedBy: effectivePerformer,
+      completedAt: completedAt,
+      notes: notes,
+      costEuro: costEuro,
+      saveToDossier: saveToDossier,
+      documentTitle: documentTitle,
+      documentReference: documentReference,
+    );
+  }
+
+  Future<void> skipCurrentWalkthroughTask() async {
+    final session = activeWalkthrough;
+    final taskId = session?.currentTaskId;
+    if (session == null || taskId == null) return;
+
+    final updatedSkipped =
+        (!session.completedTaskIds.contains(taskId) &&
+            !session.skippedTaskIds.contains(taskId))
+        ? [...session.skippedTaskIds, taskId]
+        : session.skippedTaskIds;
+
+    _activeWalkthrough = session.copyWith(
+      currentIndex: (session.currentIndex + 1).clamp(0, session.taskIds.length),
+      skippedTaskIds: updatedSkipped,
+    );
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> previousWalkthroughTask() async {
+    final session = activeWalkthrough;
+    if (session == null || session.currentIndex <= 0) return;
+
+    _activeWalkthrough = session.copyWith(
+      currentIndex: session.currentIndex - 1,
+    );
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> revisitSkippedWalkthroughTasks() async {
+    final session = activeWalkthrough;
+    if (session == null || session.skippedTaskIds.isEmpty) return;
+
+    final activeIds = evaluatedTasks.map((e) => e.task.id).toSet();
+    final activeSkipped = session.skippedTaskIds
+        .where(activeIds.contains)
+        .toList();
+    if (activeSkipped.isEmpty) {
+      _activeWalkthrough = session.copyWith(skippedTaskIds: const []);
+      notifyListeners();
+      await _persist();
+      return;
+    }
+
+    final skippedSet = activeSkipped.toSet();
+    final keptTasks = session.taskIds
+        .where((id) => activeIds.contains(id) && !skippedSet.contains(id))
+        .toList();
+    final reorderedTaskIds = [...keptTasks, ...activeSkipped];
+
+    _activeWalkthrough = session.copyWith(
+      taskIds: reorderedTaskIds,
+      currentIndex: keptTasks.length,
+      skippedTaskIds: const [],
+    );
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> clearWalkthrough() async {
+    _activeWalkthrough = null;
+    notifyListeners();
+    await _persist();
+  }
 }

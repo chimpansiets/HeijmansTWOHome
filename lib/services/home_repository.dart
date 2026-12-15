@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/dossier_item.dart';
 import '../models/home_profile.dart';
 import '../models/maintenance_task.dart';
+import '../models/seasonal_walkthrough_session.dart';
 
 class PersistedHomeState {
   const PersistedHomeState({
@@ -13,6 +14,7 @@ class PersistedHomeState {
     required this.customTasks,
     required this.dossierDocuments,
     required this.installations,
+    this.activeWalkthrough,
   });
 
   final HomeProfile profile;
@@ -21,6 +23,7 @@ class PersistedHomeState {
   final List<MaintenanceTask> customTasks;
   final List<DossierDocument> dossierDocuments;
   final List<HomeInstallation> installations;
+  final SeasonalWalkthroughSession? activeWalkthrough;
 }
 
 class HomeRepository {
@@ -81,6 +84,11 @@ class HomeRepository {
               )
               .toList();
 
+      final walkthroughRaw = map['activeWalkthrough'] as Map<String, dynamic>?;
+      final activeWalkthrough = walkthroughRaw != null
+          ? SeasonalWalkthroughSession.fromJson(walkthroughRaw)
+          : null;
+
       return PersistedHomeState(
         profile: profile,
         logsByTaskId: logsByTaskId,
@@ -88,6 +96,7 @@ class HomeRepository {
         customTasks: customTasks,
         dossierDocuments: dossierDocuments,
         installations: installations,
+        activeWalkthrough: activeWalkthrough,
       );
     } catch (_) {
       return null;
@@ -108,6 +117,8 @@ class HomeRepository {
           .map((e) => e.toJson())
           .toList(),
       'installations': state.installations.map((e) => e.toJson()).toList(),
+      if (state.activeWalkthrough != null)
+        'activeWalkthrough': state.activeWalkthrough!.toJson(),
     };
     await prefs.setString(_storageKey, jsonEncode(payload));
   }
