@@ -6,6 +6,7 @@ import '../data/default_dossier_data.dart';
 import '../data/default_maintenance_tasks.dart';
 import '../data/default_mjop_items.dart';
 import '../data/default_rooms_and_ral.dart';
+import '../models/delivery_defect.dart';
 import '../models/dossier_item.dart';
 import '../models/home_profile.dart';
 import '../models/house_passport.dart';
@@ -14,6 +15,7 @@ import '../models/mjop_models.dart';
 import '../models/seasonal_walkthrough_session.dart';
 import '../models/weather_alert.dart';
 import '../services/home_repository.dart';
+import '../services/local_photo_store.dart';
 import '../services/mjop_calculator.dart';
 import '../services/open_meteo_service.dart';
 
@@ -21,9 +23,11 @@ class HomeController extends ChangeNotifier {
   HomeController({
     HomeRepository? repository,
     OpenMeteoService? weatherService,
+    LocalPhotoStore? photoStore,
     DateTime Function()? clock,
   }) : _repository = repository ?? HomeRepository(),
        _weatherService = weatherService ?? OpenMeteoService(),
+       _photoStore = photoStore ?? LocalPhotoStore(),
        _clock = clock ?? DateTime.now {
     _profile = HomeProfile.initial();
     _installations = createDefaultInstallations();
@@ -37,6 +41,7 @@ class HomeController extends ChangeNotifier {
 
   final HomeRepository _repository;
   final OpenMeteoService _weatherService;
+  final LocalPhotoStore _photoStore;
   final DateTime Function() _clock;
   final MjopCalculator _mjopCalculator = const MjopCalculator();
 
@@ -58,8 +63,10 @@ class HomeController extends ChangeNotifier {
   List<WeatherAlert> _activeWeatherAlerts = const [];
   bool _isRefreshingWeather = false;
   String? _lastWeatherError;
+  List<DeliveryDefect> _deliveryDefects = [];
 
   bool get isLoaded => _isLoaded;
+  LocalPhotoStore get photoStore => _photoStore;
   HomeProfile get profile => _profile;
   bool get needsOnboarding => !_profile.hasCompletedOnboarding;
   List<DossierDocument> get dossierDocuments =>
@@ -134,6 +141,7 @@ class HomeController extends ChangeNotifier {
       _dismissedWeatherEventKeys = List<String>.from(
         saved.dismissedWeatherEventKeys,
       );
+      _deliveryDefects = List<DeliveryDefect>.from(saved.deliveryDefects);
       _pruneActiveWalkthrough();
     }
     _recomputeWeatherAlerts();
@@ -165,6 +173,7 @@ class HomeController extends ChangeNotifier {
         activeWalkthrough: _activeWalkthrough,
         weatherSnapshot: _weatherSnapshot,
         dismissedWeatherEventKeys: _dismissedWeatherEventKeys,
+        deliveryDefects: _deliveryDefects,
       ),
     );
   }
@@ -1115,6 +1124,155 @@ class HomeController extends ChangeNotifier {
         materials: room.materials.where((m) => m.id != materialId).toList(),
       );
     }).toList();
+    notifyListeners();
+    await _persist();
+  }
+
+  // --- Opleverpunten & Nazorg ---
+
+  List<DeliveryDefect> get deliveryDefects =>
+      List.unmodifiable(_deliveryDefects);
+
+  List<DeliveryDefect> get openDeliveryDefects =>
+      List.unmodifiable(_deliveryDefects.where((d) => d.isOpen));
+
+  List<AftercareMilestone> get aftercareMilestones => computeAftercareMilestones(
+        _profile.deliveryDate,
+        referenceDate: _clock(),
+      );
+
+  bool get hasApproachingAftercareMilestone => aftercareMilestones.any(
+        (m) => m.isEarlyAftercare && m.isApproaching,
+      );
+
+  AftercareMilestone? get nextRelevantAftercareMilestone {
+    final milestones = aftercareMilestones;
+    for (final milestone in milestones) {
+      if (milestone.isApproaching) return milestone;
+    }
+    for (final milestone in milestones) {
+      if (!milestone.isPassed) return milestone;
+    }
+    return null;
+  }
+
+  List<String> get defectRoomOptions {
+    final seen = <String>{};
+    final result = <String>[];
+    for (final name in [
+      ...defaultDefectRoomPresets,
+      ..._passportRooms.map((r) => r.name),
+      ..._deliveryDefects.map((d) => d.room),
+    ]) {
+      final trimmed = name.trim();
+      if (trimmed.isNotEmpty && seen.add(trimmed)) {
+        result.add(trimmed);
+      }
+    }
+    return result;
+  }
+
+  DeliveryDefect? findDeliveryDefectById(String defectId) {
+    for (final defect in _deliveryDefects) {
+      if (defect.id == defectId) return defect;
+    }
+    return null;
+  }
+
+  Future<DeliveryDefect> addDeliveryDefect(DeliveryDefect defect) async {
+    final now = _clock();
+    final normalized = defect.copyWith(
+      updatedAt: now,
+      resolvedAt: defect.status.isResolved
+          ? (defect.resolvedAt ?? now)
+          : null,
+      clearResolvedAt: !defect.status.isResolved,
+    );
+    _deliveryDefects = [normalized, ..._deliveryDefects];
+    notifyListeners();
+    await _persist();
+    return normalized;
+  }
+
+  Future<void> updateDeliveryDefect(DeliveryDefect updated) async {
+    final existing = findDeliveryDefectById(updated.id);
+    if (existing == null) return;
+
+    final removedPhotos = existing.photoRelativePaths
+        .where((p) => !updated.photoRelativePaths.contains(p))
+        .toList();
+    for (final photoPath in removedPhotos) {
+      try {
+        await _photoStore.deletePhoto(photoPath);
+      } catch (_) {
+        // Ignore missing local files during cleanup.
+      }
+    }
+
+    final now = _clock();
+    final normalized = updated.copyWith(
+      updatedAt: now,
+      resolvedAt: updated.status.isResolved
+          ? (updated.resolvedAt ?? existing.resolvedAt ?? now)
+          : null,
+      clearResolvedAt: !updated.status.isResolved,
+    );
+
+    _deliveryDefects = _deliveryDefects
+        .map((d) => d.id == normalized.id ? normalized : d)
+        .toList();
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> updateDefectStatus(
+    String defectId,
+    DefectStatus status, {
+    String? heijmansReference,
+    DateTime? scheduledDate,
+    bool clearScheduledDate = false,
+  }) async {
+    final existing = findDeliveryDefectById(defectId);
+    if (existing == null) return;
+
+    final now = _clock();
+    final trimmedRef = heijmansReference?.trim();
+    final updated = existing.copyWith(
+      status: status,
+      updatedAt: now,
+      resolvedAt: status.isResolved ? (existing.resolvedAt ?? now) : null,
+      clearResolvedAt: !status.isResolved,
+      heijmansReference: (trimmedRef != null && trimmedRef.isNotEmpty)
+          ? trimmedRef
+          : existing.heijmansReference,
+      clearHeijmansReference: trimmedRef != null && trimmedRef.isEmpty,
+      scheduledDate: scheduledDate ?? existing.scheduledDate,
+      clearScheduledDate: clearScheduledDate,
+    );
+
+    _deliveryDefects = _deliveryDefects
+        .map((d) => d.id == defectId ? updated : d)
+        .toList();
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> deleteDeliveryDefect(String defectId) async {
+    final existing = findDeliveryDefectById(defectId);
+    if (existing == null) return;
+
+    try {
+      await _photoStore.deletePhotosForDefect(
+        existing.id,
+        relativePaths: existing.photoRelativePaths,
+      );
+    } catch (_) {
+      // Ignore cleanup errors if files were already removed.
+    }
+
+    _deliveryDefects = _deliveryDefects
+        .where((d) => d.id != defectId)
+        .toList();
     notifyListeners();
     await _persist();
   }
