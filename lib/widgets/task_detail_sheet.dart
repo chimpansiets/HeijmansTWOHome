@@ -289,13 +289,23 @@ class _TaskDetailSheetState extends State<_TaskDetailSheet> {
                   ),
                 ],
                 const SizedBox(height: 16),
-                if (!_showCompleteForm)
+                if (!_showCompleteForm) ...[
                   FilledButton.icon(
                     onPressed: () => setState(() => _showCompleteForm = true),
                     icon: const Icon(Icons.check_circle_outline),
                     label: const Text('Markeer als uitgevoerd'),
-                  )
-                else
+                  ),
+                  if (evaluated.nextDueDate != null) ...[
+                    const SizedBox(height: 10),
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        await widget.controller.exportTaskToCalendar(evaluated);
+                      },
+                      icon: const Icon(Icons.event_available_outlined),
+                      label: const Text('Zet in agenda (.ics)'),
+                    ),
+                  ],
+                ] else
                   Card(
                     child: Padding(
                       padding: const EdgeInsets.all(16),

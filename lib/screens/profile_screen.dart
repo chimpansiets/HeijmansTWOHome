@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 
+import '../services/notification_scheduler_service.dart';
 import '../state/home_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/weather_settings_card.dart';
@@ -318,15 +319,17 @@ class ProfileScreen extends StatelessWidget {
           ),
           WeatherSettingsCard(controller: controller),
 
-          // Meldingsvoorkeuren
+          // Meldingsvoorkeuren & Agenda-export
           const SizedBox(height: 22),
           const _SectionHeader(
-            title: 'Meldingen & voorkeuren',
+            title: 'Meldingen & agenda',
             subtitle: 'Slimme herinneringen zonder notificatiemoeheid',
           ),
           Card(
             child: Column(
               children: [
+                _NotificationStatusTile(controller: controller),
+                const Divider(height: 1),
                 SwitchListTile(
                   title: const Text('Seizoensbundeling (Voorjaar & Najaar)'),
                   subtitle: const Text(
@@ -369,6 +372,70 @@ class ProfileScreen extends StatelessWidget {
                     },
                   ),
                 ),
+                const Divider(height: 1),
+                Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (controller.notificationPermissionStatus ==
+                          NotificationPermissionStatus.granted) ...[
+                        FilledButton.tonalIcon(
+                          onPressed: () async {
+                            await controller.sendTestNotification();
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text('Testmelding verstuurd.'),
+                                ),
+                              );
+                            }
+                          },
+                          icon: const Icon(
+                            Icons.notifications_active_outlined,
+                          ),
+                          label: const Text('Testmelding sturen'),
+                        ),
+                        const SizedBox(height: 10),
+                      ] else if (controller.notificationPermissionStatus !=
+                          NotificationPermissionStatus.unsupported) ...[
+                        FilledButton.icon(
+                          onPressed: () async {
+                            final status = await controller
+                                .requestNotificationPermissionAndSync();
+                            if (!context.mounted) return;
+                            if (status == NotificationPermissionStatus.denied) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: const Text(
+                                    'Meldingen staan uit. Zet ze aan in de apparaatinstellingen.',
+                                  ),
+                                  action: SnackBarAction(
+                                    label: 'Instellingen',
+                                    onPressed: () =>
+                                        controller.openNotificationSettings(),
+                                  ),
+                                ),
+                              );
+                            }
+                          },
+                          icon: const Icon(Icons.notifications_outlined),
+                          label: const Text('Meldingen inschakelen'),
+                        ),
+                        const SizedBox(height: 10),
+                      ],
+                      OutlinedButton.icon(
+                        onPressed: () async {
+                          await controller.exportFullScheduleToCalendar();
+                        },
+                        icon: const Icon(Icons.event_available_outlined),
+                        label: const Text(
+                          'Exporteer planning naar agenda (.ics)',
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ],
             ),
           ),
@@ -381,6 +448,87 @@ class ProfileScreen extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _NotificationStatusTile extends StatelessWidget {
+  const _NotificationStatusTile({required this.controller});
+
+  final HomeController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final status = controller.notificationPermissionStatus;
+    final scheduledCount = controller.scheduledNotifications.length;
+
+    final (IconData icon, Color color, String subtitle) = switch (status) {
+      NotificationPermissionStatus.granted => (
+        Icons.notifications_active_rounded,
+        AppTheme.statusOk,
+        '$scheduledCount herinneringen ingepland op dit apparaat',
+      ),
+      NotificationPermissionStatus.denied => (
+        Icons.notifications_off_outlined,
+        AppTheme.statusSoon,
+        'Apparaatmeldingen zijn uitgeschakeld. Schakel ze in via Instellingen of exporteer je planning als .ics.',
+      ),
+      NotificationPermissionStatus.unknown => (
+        Icons.notifications_none_rounded,
+        AppTheme.forestPrimary,
+        'Geef toestemming om lokale herinneringen voor onderhoud en garantie te ontvangen.',
+      ),
+      NotificationPermissionStatus.unsupported => (
+        Icons.info_outline_rounded,
+        AppTheme.inkMuted,
+        'Apparaatmeldingen zijn op dit platform niet actief. Gebruik agenda-export (.ics) voor herinneringen.',
+      ),
+    };
+
+    return ListTile(
+      leading: Container(
+        width: 38,
+        height: 38,
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.14),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Icon(icon, color: color, size: 20),
+      ),
+      title: Row(
+        children: [
+          const Text(
+            'Meldingsstatus',
+            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5),
+          ),
+          const SizedBox(width: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(99),
+            ),
+            child: Text(
+              status.label,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                color: color,
+              ),
+            ),
+          ),
+        ],
+      ),
+      subtitle: Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Text(subtitle, style: const TextStyle(fontSize: 12.5)),
+      ),
+      trailing: status == NotificationPermissionStatus.denied
+          ? TextButton(
+              onPressed: () => controller.openNotificationSettings(),
+              child: const Text('Instellingen'),
+            )
+          : null,
     );
   }
 }

@@ -15,18 +15,32 @@ import '../models/mjop_models.dart';
 import '../models/seasonal_walkthrough_session.dart';
 import '../models/weather_alert.dart';
 import '../services/home_repository.dart';
+import '../services/ics_export_service.dart';
 import '../services/local_photo_store.dart';
 import '../services/mjop_calculator.dart';
+import '../services/notification_scheduler_service.dart';
 import '../services/open_meteo_service.dart';
 
 class HomeController extends ChangeNotifier {
   HomeController({
     HomeRepository? repository,
     OpenMeteoService? weatherService,
+    LocalNotificationClient? notificationClient,
+    NotificationPlanBuilder? notificationPlanBuilder,
+    IcsExportService? icsExportService,
     LocalPhotoStore? photoStore,
+    this.notificationSyncDebounce = const Duration(milliseconds: 500),
     DateTime Function()? clock,
   }) : _repository = repository ?? HomeRepository(),
        _weatherService = weatherService ?? OpenMeteoService(),
+       _notificationClient =
+           notificationClient ??
+           (kIsWeb
+               ? const NoopNotificationClient()
+               : FlutterLocalNotificationClient()),
+       _notificationPlanBuilder =
+           notificationPlanBuilder ?? const NotificationPlanBuilder(),
+       _icsExportService = icsExportService ?? const IcsExportService(),
        _photoStore = photoStore ?? LocalPhotoStore(),
        _clock = clock ?? DateTime.now {
     _profile = HomeProfile.initial();
@@ -41,7 +55,11 @@ class HomeController extends ChangeNotifier {
 
   final HomeRepository _repository;
   final OpenMeteoService _weatherService;
+  final LocalNotificationClient _notificationClient;
+  final NotificationPlanBuilder _notificationPlanBuilder;
+  final IcsExportService _icsExportService;
   final LocalPhotoStore _photoStore;
+  final Duration notificationSyncDebounce;
   final DateTime Function() _clock;
   final MjopCalculator _mjopCalculator = const MjopCalculator();
 
@@ -63,6 +81,11 @@ class HomeController extends ChangeNotifier {
   List<WeatherAlert> _activeWeatherAlerts = const [];
   bool _isRefreshingWeather = false;
   String? _lastWeatherError;
+  NotificationPermissionStatus _notificationPermissionStatus =
+      NotificationPermissionStatus.unknown;
+  List<ScheduledNotificationItem> _scheduledNotifications = const [];
+  String? _pendingNotificationPayload;
+  Timer? _notificationSyncTimer;
   List<DeliveryDefect> _deliveryDefects = [];
 
   bool get isLoaded => _isLoaded;
@@ -105,6 +128,13 @@ class HomeController extends ChangeNotifier {
   String? get lastWeatherError => _lastWeatherError;
   List<String> get dismissedWeatherEventKeys =>
       List.unmodifiable(_dismissedWeatherEventKeys);
+  NotificationPermissionStatus get notificationPermissionStatus =>
+      _notificationPermissionStatus;
+  bool get areNotificationsActive =>
+      _notificationPermissionStatus == NotificationPermissionStatus.granted;
+  List<ScheduledNotificationItem> get scheduledNotifications =>
+      List.unmodifiable(_scheduledNotifications);
+  String? get pendingNotificationPayload => _pendingNotificationPayload;
 
   List<MjopCapitalItem> get activeMjopCapitalItems => [
         ...activeDefaultMjopItemsFor(
@@ -145,6 +175,19 @@ class HomeController extends ChangeNotifier {
       _pruneActiveWalkthrough();
     }
     _recomputeWeatherAlerts();
+    await _notificationClient.initialize(
+      onNotificationTap: receiveNotificationPayload,
+    );
+    final initialPayload = await _notificationClient
+        .getInitialNotificationPayload();
+    if (initialPayload != null && initialPayload.isNotEmpty) {
+      _pendingNotificationPayload = initialPayload;
+    }
+    _notificationPermissionStatus = await _notificationClient
+        .getPermissionStatus();
+    if (_notificationPermissionStatus == NotificationPermissionStatus.granted) {
+      await syncNotificationsNow(notify: false);
+    }
     _isLoaded = true;
     notifyListeners();
 
@@ -218,7 +261,7 @@ class HomeController extends ChangeNotifier {
 
   /// All active maintenance tasks dynamically evaluated against [HomeProfile].
   List<EvaluatedMaintenanceTask> get evaluatedTasks {
-    final now = DateTime.now();
+    final now = _clock();
     final allTasks = [...defaultMaintenanceTasks, ..._customTasks];
     final result = <EvaluatedMaintenanceTask>[];
 
@@ -489,6 +532,7 @@ class HomeController extends ChangeNotifier {
   }
 
   Future<void> updateProfile(HomeProfile updated) async {
+    final previous = _profile;
     _profile = updated;
     if (!_profile.weatherAlertsEnabled) {
       _lastWeatherError = null;
@@ -497,6 +541,17 @@ class HomeController extends ChangeNotifier {
     _recomputeWeatherAlerts();
     notifyListeners();
     await _persist();
+
+    final notificationPrefChanged =
+        previous.monthlySmokeAlarmReminder !=
+            updated.monthlySmokeAlarmReminder ||
+        previous.bundleSeasonalReminders != updated.bundleSeasonalReminders ||
+        previous.warrantyLeadDays != updated.warrantyLeadDays;
+    if (notificationPrefChanged) {
+      await syncNotificationsNow();
+    } else {
+      _scheduleNotificationSync();
+    }
   }
 
   Future<void> completeOnboarding(HomeProfile configuredProfile) async {
@@ -508,6 +563,13 @@ class HomeController extends ChangeNotifier {
     _recomputeWeatherAlerts();
     notifyListeners();
     await _persist();
+
+    if (_notificationPermissionStatus == NotificationPermissionStatus.granted) {
+      await syncNotificationsNow();
+    } else if (_notificationPermissionStatus !=
+        NotificationPermissionStatus.unsupported) {
+      await requestNotificationPermissionAndSync();
+    }
 
     if (_profile.weatherAlertsEnabled && _profile.hasWeatherLocation) {
       unawaited(refreshWeatherAlerts(force: false, silent: true));
@@ -579,6 +641,7 @@ class HomeController extends ChangeNotifier {
     _recomputeWeatherAlerts();
     notifyListeners();
     await _persist();
+    await syncNotificationsNow();
   }
 
   Future<void> updateUsage(String taskId, double newValue) async {
@@ -591,6 +654,7 @@ class HomeController extends ChangeNotifier {
     _customTasks = [..._customTasks, task];
     notifyListeners();
     await _persist();
+    await syncNotificationsNow();
   }
 
   Future<void> deleteCustomTask(String taskId) async {
@@ -601,18 +665,21 @@ class HomeController extends ChangeNotifier {
     _pruneActiveWalkthrough();
     notifyListeners();
     await _persist();
+    await syncNotificationsNow();
   }
 
   Future<void> addDossierDocument(DossierDocument doc) async {
     _dossierDocuments = [doc, ..._dossierDocuments];
     notifyListeners();
     await _persist();
+    await syncNotificationsNow();
   }
 
   Future<void> deleteDossierDocument(String id) async {
     _dossierDocuments = _dossierDocuments.where((d) => d.id != id).toList();
     notifyListeners();
     await _persist();
+    await syncNotificationsNow();
   }
 
   Future<void> updateInstallation(HomeInstallation updated) async {
@@ -1128,6 +1195,140 @@ class HomeController extends ChangeNotifier {
     await _persist();
   }
 
+  // --- Local Notifications ---
+
+  void receiveNotificationPayload(String payload) {
+    final trimmed = payload.trim();
+    if (trimmed.isEmpty) return;
+    _pendingNotificationPayload = trimmed;
+    notifyListeners();
+  }
+
+  String? consumePendingNotificationPayload() {
+    final payload = _pendingNotificationPayload;
+    _pendingNotificationPayload = null;
+    return payload;
+  }
+
+  void _scheduleNotificationSync() {
+    if (_notificationPermissionStatus != NotificationPermissionStatus.granted) {
+      return;
+    }
+    _notificationSyncTimer?.cancel();
+    if (notificationSyncDebounce <= Duration.zero) {
+      unawaited(syncNotificationsNow());
+      return;
+    }
+    _notificationSyncTimer = Timer(notificationSyncDebounce, () {
+      unawaited(syncNotificationsNow());
+    });
+  }
+
+  Future<void> syncNotificationsNow({bool notify = true}) async {
+    _notificationSyncTimer?.cancel();
+    _notificationSyncTimer = null;
+
+    if (_notificationPermissionStatus != NotificationPermissionStatus.granted) {
+      _scheduledNotifications = const [];
+      if (notify) notifyListeners();
+      return;
+    }
+
+    final plan = _notificationPlanBuilder.build(
+      profile: _profile,
+      tasks: evaluatedTasks,
+      documents: _dossierDocuments,
+      now: _clock(),
+    );
+    _scheduledNotifications = plan;
+    await _notificationClient.syncPlan(plan);
+    if (notify) notifyListeners();
+  }
+
+  Future<NotificationPermissionStatus>
+  requestNotificationPermissionAndSync() async {
+    _notificationPermissionStatus = await _notificationClient
+        .requestPermission();
+    if (_notificationPermissionStatus == NotificationPermissionStatus.granted) {
+      await syncNotificationsNow();
+    } else {
+      _scheduledNotifications = const [];
+      notifyListeners();
+    }
+    return _notificationPermissionStatus;
+  }
+
+  Future<void> refreshNotificationPermissionStatus() async {
+    _notificationPermissionStatus = await _notificationClient
+        .getPermissionStatus();
+    if (_notificationPermissionStatus == NotificationPermissionStatus.granted) {
+      await syncNotificationsNow();
+    } else {
+      _scheduledNotifications = const [];
+      notifyListeners();
+    }
+  }
+
+  Future<void> sendTestNotification() async {
+    if (_notificationPermissionStatus != NotificationPermissionStatus.granted) {
+      return;
+    }
+    await _notificationClient.showTestNotification();
+  }
+
+  Future<bool> openNotificationSettings() {
+    return _notificationClient.openSystemSettings();
+  }
+
+  // --- Calendar Export (.ics) ---
+
+  Future<bool> exportTaskToCalendar(EvaluatedMaintenanceTask evaluated) async {
+    if (evaluated.nextDueDate == null) return false;
+    final ics = _icsExportService.buildTaskIcs(
+      evaluated,
+      _profile,
+      now: _clock(),
+    );
+    await _icsExportService.shareIcs(
+      icsContent: ics,
+      fileName: 'heijmans-two-${evaluated.task.id}.ics',
+      subject: '${evaluated.task.component}: ${evaluated.task.title}',
+    );
+    return true;
+  }
+
+  Future<void> exportSeasonalRoundToCalendar(SeasonalBundle season) async {
+    final tasks = tasksForSeason(season);
+    final ics = _icsExportService.buildSeasonalRoundIcs(
+      season: season,
+      tasks: tasks,
+      profile: _profile,
+      now: _clock(),
+    );
+    final label = season == SeasonalBundle.spring
+        ? 'voorjaarsronde'
+        : 'najaarsronde';
+    await _icsExportService.shareIcs(
+      icsContent: ics,
+      fileName: 'heijmans-two-$label.ics',
+      subject: 'Heijmans TWO ${season.label}',
+    );
+  }
+
+  Future<void> exportFullScheduleToCalendar() async {
+    final ics = _icsExportService.buildFullScheduleIcs(
+      tasks: evaluatedTasks,
+      documents: _dossierDocuments,
+      profile: _profile,
+      now: _clock(),
+    );
+    await _icsExportService.shareIcs(
+      icsContent: ics,
+      fileName: 'heijmans-two-onderhoud.ics',
+      subject: '${_profile.homeName} - Onderhoudsagenda',
+    );
+  }
+
   // --- Opleverpunten & Nazorg ---
 
   List<DeliveryDefect> get deliveryDefects =>
@@ -1275,5 +1476,11 @@ class HomeController extends ChangeNotifier {
         .toList();
     notifyListeners();
     await _persist();
+  }
+
+  @override
+  void dispose() {
+    _notificationSyncTimer?.cancel();
+    super.dispose();
   }
 }
