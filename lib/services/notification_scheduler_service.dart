@@ -1,12 +1,12 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
-import 'package:timezone/data/latest.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
 
 import '../models/dossier_item.dart';
 import '../models/home_profile.dart';
 import '../models/maintenance_task.dart';
+import 'timezone_initializer.dart';
 
 enum NotificationChannelKind {
   warranty(
@@ -481,7 +481,7 @@ class FlutterLocalNotificationClient implements LocalNotificationClient {
   FlutterLocalNotificationClient({FlutterLocalNotificationsPlugin? plugin})
     : _plugin = plugin ?? FlutterLocalNotificationsPlugin();
 
-  static const String defaultTimeZoneName = 'Europe/Amsterdam';
+  static const String defaultTimeZoneName = appTimeZoneName;
   static final int _testNotificationId = stableNotificationId(
     'heijmans_two_home_test_notification',
   );
@@ -498,16 +498,8 @@ class FlutterLocalNotificationClient implements LocalNotificationClient {
         defaultTargetPlatform == TargetPlatform.macOS;
   }
 
-  tz.Location _resolveLocation() {
-    try {
-      return tz.getLocation(defaultTimeZoneName);
-    } catch (_) {
-      tz_data.initializeTimeZones();
-      final loc = tz.getLocation(defaultTimeZoneName);
-      tz.setLocalLocation(loc);
-      return loc;
-    }
-  }
+  tz.Location _resolveLocation() =>
+      initializeAppTimeZone(timeZoneName: defaultTimeZoneName);
 
   @override
   Future<void> initialize({

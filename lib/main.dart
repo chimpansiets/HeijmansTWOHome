@@ -4,19 +4,17 @@ import 'package:flutter_localizations/flutter_localizations.dart'
     show GlobalWidgetsLocalizations;
 import 'package:material_ui/material_ui.dart';
 import 'package:intl/date_symbol_data_local.dart';
-import 'package:timezone/data/latest.dart' as tz_data;
-import 'package:timezone/timezone.dart' as tz;
 
 import 'screens/app_shell.dart';
 import 'screens/onboarding_screen.dart';
+import 'services/timezone_initializer.dart';
 import 'state/home_controller.dart';
 import 'theme/app_theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initializeDateFormatting('nl_NL');
-  tz_data.initializeTimeZones();
-  tz.setLocalLocation(tz.getLocation('Europe/Amsterdam'));
+  initializeAppTimeZone();
 
   final controller = HomeController();
   await controller.init();

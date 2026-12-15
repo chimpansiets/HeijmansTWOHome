@@ -4,6 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:timezone/data/latest.dart' as tz_latest;
+import 'package:timezone/timezone.dart' as tz;
 
 import 'package:heijmans_two_home/main.dart';
 import 'package:heijmans_two_home/models/dossier_item.dart';
@@ -13,6 +15,7 @@ import 'package:heijmans_two_home/screens/maintenance_screen.dart';
 import 'package:heijmans_two_home/screens/profile_screen.dart';
 import 'package:heijmans_two_home/services/ics_export_service.dart';
 import 'package:heijmans_two_home/services/notification_scheduler_service.dart';
+import 'package:heijmans_two_home/services/timezone_initializer.dart';
 import 'package:heijmans_two_home/state/home_controller.dart';
 import 'package:heijmans_two_home/widgets/task_detail_sheet.dart';
 
@@ -1031,6 +1034,72 @@ void main() {
         expect(exported.first.content, contains('BEGIN:VCALENDAR'));
 
         controller.dispose();
+      },
+    );
+  });
+
+  group('initializeAppTimeZone', () {
+    tearDown(() {
+      // Leave the global timezone database initialized for any subsequent tests.
+      initializeAppTimeZone();
+    });
+
+    test(
+      'initializes Europe/Amsterdam on cold start, repeated calls, and hot-restart reset',
+      () {
+        tz.timeZoneDatabase.clear();
+        expect(tz.timeZoneDatabase.isInitialized, isFalse);
+
+        final first = initializeAppTimeZone();
+        expect(first.name, 'Europe/Amsterdam');
+        expect(tz.local.name, 'Europe/Amsterdam');
+        expect(tz.getLocation('Europe/Amsterdam').name, 'Europe/Amsterdam');
+
+        // Repeated call in the same isolate is idempotent.
+        final repeated = initializeAppTimeZone();
+        expect(repeated.name, 'Europe/Amsterdam');
+        expect(tz.local.name, 'Europe/Amsterdam');
+
+        // Simulate hot restart clearing static state.
+        tz.timeZoneDatabase.clear();
+        final afterHotRestart = initializeAppTimeZone();
+        expect(afterHotRestart.name, 'Europe/Amsterdam');
+        expect(tz.local.name, 'Europe/Amsterdam');
+        expect(tz.getLocation('Europe/Amsterdam').name, 'Europe/Amsterdam');
+      },
+    );
+
+    test(
+      'recovers when timezone database was previously loaded with reduced latest.dart',
+      () {
+        tz_latest.initializeTimeZones();
+        expect(
+          tz.timeZoneDatabase.locations.containsKey('Europe/Amsterdam'),
+          isFalse,
+        );
+
+        final location = initializeAppTimeZone();
+        expect(location.name, 'Europe/Amsterdam');
+        expect(tz.getLocation('Europe/Amsterdam').name, 'Europe/Amsterdam');
+      },
+    );
+
+    test(
+      'falls back to Europe/Brussels or UTC safely without throwing if target zone is unavailable',
+      () {
+        tz.timeZoneDatabase.clear();
+        final brusselsFallback = initializeAppTimeZone(
+          initializeDatabase: tz_latest.initializeTimeZones,
+        );
+        expect(brusselsFallback.name, 'Europe/Brussels');
+        expect(tz.local.name, 'Europe/Brussels');
+
+        tz.timeZoneDatabase.clear();
+        final utcFallback = initializeAppTimeZone(
+          initializeDatabase: () => throw StateError('simulated init failure'),
+        );
+        expect(utcFallback.name, tz.UTC.name);
+        expect(tz.local.name, tz.UTC.name);
       },
     );
   });
