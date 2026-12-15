@@ -8,6 +8,7 @@ import '../widgets/symptom_sheet.dart';
 import '../widgets/task_card.dart';
 import '../widgets/task_detail_sheet.dart';
 import 'budget_mjop_screen.dart';
+import 'seasonal_walkthrough_screen.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({
@@ -34,6 +35,12 @@ class HomeScreen extends StatelessWidget {
         ? SeasonalBundle.spring
         : SeasonalBundle.autumn;
     final seasonTasks = controller.tasksForSeason(activeSeason);
+    final activeSeasonSession = controller.activeWalkthroughFor(activeSeason);
+    final walkthroughActionLabel = activeSeasonSession != null
+        ? 'Hervat ronde (${activeSeasonSession.completedCount}/${activeSeasonSession.totalTasks})'
+        : (activeSeason == SeasonalBundle.spring
+              ? 'Start voorjaarsronde'
+              : 'Start najaarsronde');
 
     return Scaffold(
       appBar: AppBar(
@@ -357,51 +364,80 @@ class HomeScreen extends StatelessWidget {
               onTap: () => onNavigateToTab(1),
               child: Padding(
                 padding: const EdgeInsets.all(16),
-                child: Row(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Container(
-                      width: 46,
-                      height: 46,
-                      decoration: BoxDecoration(
-                        color: AppTheme.sageSecondary.withValues(alpha: 0.14),
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: Icon(
-                        activeSeason == SeasonalBundle.spring
-                            ? Icons.wb_sunny_outlined
-                            : Icons.eco_outlined,
-                        color: AppTheme.forestPrimary,
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
+                    Row(
+                      children: [
+                        Container(
+                          width: 46,
+                          height: 46,
+                          decoration: BoxDecoration(
+                            color: AppTheme.sageSecondary.withValues(
+                              alpha: 0.14,
+                            ),
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: Icon(
                             activeSeason == SeasonalBundle.spring
-                                ? 'Voorjaarsronde (mrt – mei)'
-                                : 'Najaarsronde (sep – nov)',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 15,
-                            ),
+                                ? Icons.wb_sunny_outlined
+                                : Icons.eco_outlined,
+                            color: AppTheme.forestPrimary,
                           ),
-                          const SizedBox(height: 3),
-                          Text(
-                            '${seasonTasks.length} gebundelde buiten- en installatietaken om notificatiemoeheid te voorkomen.',
-                            style: const TextStyle(
-                              fontSize: 12.5,
-                              color: AppTheme.inkMuted,
-                            ),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                activeSeason == SeasonalBundle.spring
+                                    ? 'Voorjaarsronde (mrt – mei)'
+                                    : 'Najaarsronde (sep – nov)',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 15,
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                '${seasonTasks.length} gebundelde buiten- en installatietaken om notificatiemoeheid te voorkomen.',
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  color: AppTheme.inkMuted,
+                                ),
+                              ),
+                            ],
                           ),
-                        ],
+                        ),
+                        const Icon(
+                          Icons.chevron_right_rounded,
+                          color: AppTheme.inkMuted,
+                        ),
+                      ],
+                    ),
+                    if (seasonTasks.isNotEmpty ||
+                        activeSeasonSession != null) ...[
+                      const SizedBox(height: 12),
+                      SizedBox(
+                        width: double.infinity,
+                        child: FilledButton.tonalIcon(
+                          onPressed: () => openSeasonalWalkthrough(
+                            context,
+                            controller: controller,
+                            season: activeSeason,
+                          ),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: AppTheme.forestPrimary.withValues(
+                              alpha: 0.12,
+                            ),
+                            foregroundColor: AppTheme.forestPrimary,
+                          ),
+                          icon: const Icon(Icons.play_arrow_rounded, size: 18),
+                          label: Text(walkthroughActionLabel),
+                        ),
                       ),
-                    ),
-                    const Icon(
-                      Icons.chevron_right_rounded,
-                      color: AppTheme.inkMuted,
-                    ),
+                    ],
                   ],
                 ),
               ),

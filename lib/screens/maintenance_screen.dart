@@ -8,6 +8,7 @@ import '../widgets/symptom_sheet.dart';
 import '../widgets/task_card.dart';
 import '../widgets/task_detail_sheet.dart';
 import 'budget_mjop_screen.dart';
+import 'seasonal_walkthrough_screen.dart';
 
 enum _MaintenanceViewMode { agenda, seasons, categories }
 
@@ -249,6 +250,19 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
         .where((t) => t.task.seasonalBundle == SeasonalBundle.none)
         .toList();
 
+    final springSession = widget.controller.activeWalkthroughFor(
+      SeasonalBundle.spring,
+    );
+    final autumnSession = widget.controller.activeWalkthroughFor(
+      SeasonalBundle.autumn,
+    );
+    final hasSpringTasks =
+        widget.controller.tasksForSeason(SeasonalBundle.spring).isNotEmpty ||
+        springSession != null;
+    final hasAutumnTasks =
+        widget.controller.tasksForSeason(SeasonalBundle.autumn).isNotEmpty ||
+        autumnSession != null;
+
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
       children: [
@@ -259,6 +273,16 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
           icon: Icons.wb_sunny_outlined,
           color: AppTheme.statusSoon,
           tasks: spring,
+          actionLabel: springSession != null
+              ? 'Hervat ronde (${springSession.completedCount}/${springSession.totalTasks})'
+              : 'Start ronde',
+          onStartWalkthrough: hasSpringTasks
+              ? () => openSeasonalWalkthrough(
+                  context,
+                  controller: widget.controller,
+                  season: SeasonalBundle.spring,
+                )
+              : null,
           onTaskTap: (id) => showTaskDetailSheet(
             context,
             controller: widget.controller,
@@ -274,6 +298,16 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
           icon: Icons.eco_outlined,
           color: AppTheme.terracottaAccent,
           tasks: autumn,
+          actionLabel: autumnSession != null
+              ? 'Hervat ronde (${autumnSession.completedCount}/${autumnSession.totalTasks})'
+              : 'Start ronde',
+          onStartWalkthrough: hasAutumnTasks
+              ? () => openSeasonalWalkthrough(
+                  context,
+                  controller: widget.controller,
+                  season: SeasonalBundle.autumn,
+                )
+              : null,
           onTaskTap: (id) => showTaskDetailSheet(
             context,
             controller: widget.controller,
@@ -387,6 +421,8 @@ class _SeasonSection extends StatelessWidget {
     required this.tasks,
     required this.onTaskTap,
     required this.onQuickComplete,
+    this.actionLabel,
+    this.onStartWalkthrough,
   });
 
   final String title;
@@ -396,6 +432,8 @@ class _SeasonSection extends StatelessWidget {
   final List<EvaluatedMaintenanceTask> tasks;
   final ValueChanged<String> onTaskTap;
   final ValueChanged<EvaluatedMaintenanceTask> onQuickComplete;
+  final String? actionLabel;
+  final VoidCallback? onStartWalkthrough;
 
   @override
   Widget build(BuildContext context) {
@@ -437,6 +475,20 @@ class _SeasonSection extends StatelessWidget {
             ),
           ],
         ),
+        if (actionLabel != null && onStartWalkthrough != null) ...[
+          const SizedBox(height: 10),
+          FilledButton.tonalIcon(
+            onPressed: onStartWalkthrough,
+            style: FilledButton.styleFrom(
+              backgroundColor: color.withValues(alpha: 0.14),
+              foregroundColor: AppTheme.inkDark,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              visualDensity: VisualDensity.compact,
+            ),
+            icon: Icon(Icons.play_arrow_rounded, size: 18, color: color),
+            label: Text(actionLabel!),
+          ),
+        ],
         const SizedBox(height: 10),
         if (tasks.isEmpty)
           const Card(

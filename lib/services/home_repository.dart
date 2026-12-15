@@ -5,6 +5,7 @@ import '../models/dossier_item.dart';
 import '../models/home_profile.dart';
 import '../models/maintenance_task.dart';
 import '../models/mjop_models.dart';
+import '../models/seasonal_walkthrough_session.dart';
 
 class PersistedHomeState {
   const PersistedHomeState({
@@ -18,6 +19,7 @@ class PersistedHomeState {
     this.customMjopItems = const [],
     this.disabledDefaultMjopItemIds = const {},
     this.currentReserveEuro,
+    this.activeWalkthrough,
   });
 
   final HomeProfile profile;
@@ -30,6 +32,7 @@ class PersistedHomeState {
   final List<MjopCapitalItem> customMjopItems;
   final Set<String> disabledDefaultMjopItemIds;
   final double? currentReserveEuro;
+  final SeasonalWalkthroughSession? activeWalkthrough;
 }
 
 class HomeRepository {
@@ -113,6 +116,11 @@ class HomeRepository {
       final currentReserveEuro = (map['currentReserveEuro'] as num?)
           ?.toDouble();
 
+      final walkthroughRaw = map['activeWalkthrough'] as Map<String, dynamic>?;
+      final activeWalkthrough = walkthroughRaw != null
+          ? SeasonalWalkthroughSession.fromJson(walkthroughRaw)
+          : null;
+
       return PersistedHomeState(
         profile: profile,
         logsByTaskId: logsByTaskId,
@@ -124,6 +132,7 @@ class HomeRepository {
         customMjopItems: customMjopItems,
         disabledDefaultMjopItemIds: disabledDefaultMjopItemIds,
         currentReserveEuro: currentReserveEuro,
+        activeWalkthrough: activeWalkthrough,
       );
     } catch (_) {
       return null;
@@ -148,6 +157,8 @@ class HomeRepository {
       'customMjopItems': state.customMjopItems.map((e) => e.toJson()).toList(),
       'disabledDefaultMjopItemIds': state.disabledDefaultMjopItemIds.toList(),
       'currentReserveEuro': state.currentReserveEuro,
+      if (state.activeWalkthrough != null)
+        'activeWalkthrough': state.activeWalkthrough!.toJson(),
     };
     await prefs.setString(_storageKey, jsonEncode(payload));
   }
