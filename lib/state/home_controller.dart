@@ -13,7 +13,9 @@ import '../models/house_passport.dart';
 import '../models/maintenance_task.dart';
 import '../models/mjop_models.dart';
 import '../models/seasonal_walkthrough_session.dart';
+import '../models/warranty_timeline_item.dart';
 import '../models/weather_alert.dart';
+import '../services/dossier_file_store.dart';
 import '../services/home_repository.dart';
 import '../services/local_photo_store.dart';
 import '../services/mjop_calculator.dart';
@@ -24,10 +26,12 @@ class HomeController extends ChangeNotifier {
     HomeRepository? repository,
     OpenMeteoService? weatherService,
     LocalPhotoStore? photoStore,
+    DossierFileStore? dossierFileStore,
     DateTime Function()? clock,
   }) : _repository = repository ?? HomeRepository(),
        _weatherService = weatherService ?? OpenMeteoService(),
        _photoStore = photoStore ?? LocalPhotoStore(),
+       _dossierFileStore = dossierFileStore ?? DossierFileStore(),
        _clock = clock ?? DateTime.now {
     _profile = HomeProfile.initial();
     _installations = createDefaultInstallations();
@@ -42,6 +46,7 @@ class HomeController extends ChangeNotifier {
   final HomeRepository _repository;
   final OpenMeteoService _weatherService;
   final LocalPhotoStore _photoStore;
+  final DossierFileStore _dossierFileStore;
   final DateTime Function() _clock;
   final MjopCalculator _mjopCalculator = const MjopCalculator();
 
@@ -67,7 +72,14 @@ class HomeController extends ChangeNotifier {
 
   bool get isLoaded => _isLoaded;
   LocalPhotoStore get photoStore => _photoStore;
+  DossierFileStore get dossierFileStore => _dossierFileStore;
   HomeProfile get profile => _profile;
+  Map<String, List<MaintenanceLogEntry>> get logsByTaskId => Map.unmodifiable({
+    for (final entry in _logsByTaskId.entries)
+      entry.key: List<MaintenanceLogEntry>.unmodifiable(entry.value),
+  });
+  List<MaintenanceTask> get allKnownTasks =>
+      List.unmodifiable([...defaultMaintenanceTasks, ..._customTasks]);
   bool get needsOnboarding => !_profile.hasCompletedOnboarding;
   List<DossierDocument> get dossierDocuments =>
       List.unmodifiable(_dossierDocuments);
@@ -117,34 +129,10 @@ class HomeController extends ChangeNotifier {
   Future<void> init() async {
     final saved = await _repository.load();
     if (saved != null) {
-      _profile = saved.profile;
-      _logsByTaskId = saved.logsByTaskId;
-      _usageByTaskId = saved.usageByTaskId;
-      _customTasks = saved.customTasks;
-      _dossierDocuments = saved.dossierDocuments;
-      _installations = saved.installations;
-      _passportRooms = List<HomeRoom>.from(
-        saved.passportRooms ?? createDefaultPassportRooms(),
-      );
-      _taskCostOverrides = Map<String, double>.from(saved.taskCostOverrides);
-      _customMjopItems = List<MjopCapitalItem>.from(saved.customMjopItems);
-      _disabledDefaultMjopItemIds = Set<String>.from(
-        saved.disabledDefaultMjopItemIds,
-      );
-      _currentReserveEuro = saved.currentReserveEuro;
-      final loadedWalkthrough = saved.activeWalkthrough;
-      _activeWalkthrough =
-          (loadedWalkthrough != null && !loadedWalkthrough.isStale())
-          ? loadedWalkthrough
-          : null;
-      _weatherSnapshot = saved.weatherSnapshot;
-      _dismissedWeatherEventKeys = List<String>.from(
-        saved.dismissedWeatherEventKeys,
-      );
-      _deliveryDefects = List<DeliveryDefect>.from(saved.deliveryDefects);
-      _pruneActiveWalkthrough();
+      _applyPersistedState(saved);
+    } else {
+      _recomputeWeatherAlerts();
     }
-    _recomputeWeatherAlerts();
     _isLoaded = true;
     notifyListeners();
 
@@ -156,26 +144,86 @@ class HomeController extends ChangeNotifier {
     }
   }
 
-  Future<void> _persist() async {
-    await _repository.save(
-      PersistedHomeState(
-        profile: _profile,
-        logsByTaskId: _logsByTaskId,
-        usageByTaskId: _usageByTaskId,
-        customTasks: _customTasks,
-        dossierDocuments: _dossierDocuments,
-        installations: _installations,
-        passportRooms: _passportRooms,
-        taskCostOverrides: _taskCostOverrides,
-        customMjopItems: _customMjopItems,
-        disabledDefaultMjopItemIds: _disabledDefaultMjopItemIds,
-        currentReserveEuro: _currentReserveEuro,
-        activeWalkthrough: _activeWalkthrough,
-        weatherSnapshot: _weatherSnapshot,
-        dismissedWeatherEventKeys: _dismissedWeatherEventKeys,
-        deliveryDefects: _deliveryDefects,
-      ),
+  PersistedHomeState _buildPersistedState() => PersistedHomeState(
+    profile: _profile,
+    logsByTaskId: _logsByTaskId,
+    usageByTaskId: _usageByTaskId,
+    customTasks: _customTasks,
+    dossierDocuments: _dossierDocuments,
+    installations: _installations,
+    passportRooms: _passportRooms,
+    taskCostOverrides: _taskCostOverrides,
+    customMjopItems: _customMjopItems,
+    disabledDefaultMjopItemIds: _disabledDefaultMjopItemIds,
+    currentReserveEuro: _currentReserveEuro,
+    activeWalkthrough: _activeWalkthrough,
+    weatherSnapshot: _weatherSnapshot,
+    dismissedWeatherEventKeys: _dismissedWeatherEventKeys,
+    deliveryDefects: _deliveryDefects,
+  );
+
+  void _applyPersistedState(PersistedHomeState saved) {
+    _profile = saved.profile;
+    _logsByTaskId = {
+      for (final entry in saved.logsByTaskId.entries)
+        entry.key: List<MaintenanceLogEntry>.from(entry.value),
+    };
+    _usageByTaskId = Map<String, double>.from(saved.usageByTaskId);
+    _customTasks = List<MaintenanceTask>.from(saved.customTasks);
+    _dossierDocuments = List<DossierDocument>.from(saved.dossierDocuments);
+    _installations = List<HomeInstallation>.from(saved.installations);
+    _passportRooms = List<HomeRoom>.from(
+      saved.passportRooms ?? createDefaultPassportRooms(),
     );
+    _taskCostOverrides = Map<String, double>.from(saved.taskCostOverrides);
+    _customMjopItems = List<MjopCapitalItem>.from(saved.customMjopItems);
+    _disabledDefaultMjopItemIds = Set<String>.from(
+      saved.disabledDefaultMjopItemIds,
+    );
+    _currentReserveEuro = saved.currentReserveEuro;
+    final loadedWalkthrough = saved.activeWalkthrough;
+    _activeWalkthrough =
+        (loadedWalkthrough != null && !loadedWalkthrough.isStale())
+        ? loadedWalkthrough
+        : null;
+    _weatherSnapshot = saved.weatherSnapshot;
+    _dismissedWeatherEventKeys = List<String>.from(
+      saved.dismissedWeatherEventKeys,
+    );
+    _deliveryDefects = List<DeliveryDefect>.from(saved.deliveryDefects);
+    _pruneActiveWalkthrough();
+    _recomputeWeatherAlerts();
+  }
+
+  Future<void> _persist() async {
+    await _repository.save(_buildPersistedState());
+  }
+
+  /// Exports the full persisted home state as a versioned JSON backup string.
+  String exportBackupJson({DateTime? exportedAt}) {
+    return _repository.exportBackupJson(
+      _buildPersistedState(),
+      exportedAt: exportedAt ?? _clock(),
+    );
+  }
+
+  /// Validates a JSON backup string without mutating state.
+  PersistedHomeState validateBackupJson(String raw) {
+    return _repository.parseBackupJson(raw);
+  }
+
+  /// Replaces local state with a previously validated [PersistedHomeState].
+  Future<void> restoreFromBackup(PersistedHomeState state) async {
+    _applyPersistedState(state);
+    _lastWeatherError = null;
+    notifyListeners();
+    await _persist();
+  }
+
+  /// Parses, validates, and restores the full persisted state from [raw] JSON.
+  Future<void> restoreBackupJson(String raw) async {
+    final parsed = _repository.parseBackupJson(raw);
+    await restoreFromBackup(parsed);
   }
 
   /// Counts how many tasks would be active for a draft [HomeProfile] (used in onboarding preview).
@@ -527,15 +575,20 @@ class HomeController extends ChangeNotifier {
     String? notes,
     double? costEuro,
     bool saveToDossier = false,
+    String? documentId,
     String? documentTitle,
     String? documentReference,
+    DateTime? documentWarrantyUntil,
+    List<DossierAttachment> documentAttachments = const [],
   }) async {
     final timestamp = completedAt ?? DateTime.now();
     final task = findTaskById(taskId)?.task;
     String? dossierDocId;
 
     if (saveToDossier && task != null) {
-      dossierDocId = 'doc_${timestamp.millisecondsSinceEpoch}';
+      dossierDocId = (documentId != null && documentId.trim().isNotEmpty)
+          ? documentId.trim()
+          : 'doc_${timestamp.millisecondsSinceEpoch}';
       final doc = DossierDocument(
         id: dossierDocId,
         title: (documentTitle != null && documentTitle.trim().isNotEmpty)
@@ -552,6 +605,8 @@ class HomeController extends ChangeNotifier {
             : documentReference!.trim(),
         notes: notes?.trim().isEmpty ?? true ? null : notes!.trim(),
         linkedTaskId: taskId,
+        warrantyUntil: documentWarrantyUntil,
+        attachments: List<DossierAttachment>.from(documentAttachments),
       );
       _dossierDocuments = [doc, ..._dossierDocuments];
     }
@@ -610,9 +665,114 @@ class HomeController extends ChangeNotifier {
   }
 
   Future<void> deleteDossierDocument(String id) async {
+    DossierDocument? existing;
+    for (final doc in _dossierDocuments) {
+      if (doc.id == id) {
+        existing = doc;
+        break;
+      }
+    }
+    if (existing != null) {
+      try {
+        await _dossierFileStore.deleteAllForDocument(
+          existing.id,
+          attachments: existing.attachments,
+        );
+      } catch (_) {
+        // Ignore missing local files during cleanup.
+      }
+    }
     _dossierDocuments = _dossierDocuments.where((d) => d.id != id).toList();
     notifyListeners();
     await _persist();
+  }
+
+  Future<void> removeAttachmentFromDocument(
+    String documentId,
+    String attachmentId,
+  ) async {
+    DossierAttachment? removed;
+    _dossierDocuments = _dossierDocuments.map((doc) {
+      if (doc.id != documentId) return doc;
+      for (final att in doc.attachments) {
+        if (att.id == attachmentId) {
+          removed = att;
+          break;
+        }
+      }
+      return doc.copyWith(
+        attachments: doc.attachments
+            .where((att) => att.id != attachmentId)
+            .toList(),
+      );
+    }).toList();
+
+    if (removed != null) {
+      try {
+        await _dossierFileStore.deleteAttachment(removed!);
+      } catch (_) {
+        // Ignore missing local files during cleanup.
+      }
+    }
+    notifyListeners();
+    await _persist();
+  }
+
+  /// Unified warranty timeline combining enabled [HomeInstallation.warrantyYears]
+  /// (anchored to `profile.deliveryDate`) and explicit [DossierDocument.warrantyUntil]
+  /// dates, sorted soonest-expiring first.
+  List<WarrantyTimelineItem> get warrantyTimelineItems {
+    final now = _clock();
+    final leadDays = _profile.warrantyLeadDays;
+    final delivery = _profile.deliveryDate;
+    final items = <WarrantyTimelineItem>[];
+
+    for (final inst in installations) {
+      final years = inst.warrantyYears;
+      if (years == null || years <= 0) continue;
+      final endDate = DateTime(delivery.year + years, delivery.month, delivery.day);
+      items.add(
+        WarrantyTimelineItem.compute(
+          id: 'inst_warranty_${inst.id}',
+          title: inst.name,
+          subtitle: 'Installatie • $years jaar garantie',
+          sourceKind: WarrantySourceKind.installation,
+          startDate: delivery,
+          endDate: endDate,
+          leadDays: leadDays,
+          referenceDate: now,
+          sourceId: inst.id,
+        ),
+      );
+    }
+
+    for (final doc in _dossierDocuments) {
+      final until = doc.warrantyUntil;
+      if (until == null) continue;
+      final subtitle = (doc.provider != null && doc.provider!.trim().isNotEmpty)
+          ? '${doc.type.label} • ${doc.provider}'
+          : '${doc.type.label} • ${doc.categoryName}';
+      items.add(
+        WarrantyTimelineItem.compute(
+          id: 'doc_warranty_${doc.id}',
+          title: doc.title,
+          subtitle: subtitle,
+          sourceKind: WarrantySourceKind.document,
+          startDate: doc.date,
+          endDate: until,
+          leadDays: leadDays,
+          referenceDate: now,
+          sourceId: doc.id,
+        ),
+      );
+    }
+
+    items.sort((a, b) {
+      final dateOrder = a.endDate.compareTo(b.endDate);
+      if (dateOrder != 0) return dateOrder;
+      return a.title.toLowerCase().compareTo(b.title.toLowerCase());
+    });
+    return List.unmodifiable(items);
   }
 
   Future<void> updateInstallation(HomeInstallation updated) async {

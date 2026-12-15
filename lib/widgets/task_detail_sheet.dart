@@ -1,9 +1,13 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 
+import '../models/dossier_item.dart';
 import '../models/maintenance_task.dart';
 import '../state/home_controller.dart';
 import '../theme/app_theme.dart';
+import 'dossier_attachment_widgets.dart';
 
 Future<void> showTaskDetailSheet(
   BuildContext context, {
@@ -44,12 +48,17 @@ class _TaskDetailSheetState extends State<_TaskDetailSheet> {
   final _costController = TextEditingController();
   final _docTitleController = TextEditingController();
   final _docRefController = TextEditingController();
+  late final String _pendingDocId;
   bool _saveToDossier = false;
   bool _showCompleteForm = false;
+  DateTime? _docWarrantyUntil;
+  List<DossierAttachment> _docAttachments = const [];
+  bool _saved = false;
 
   @override
   void initState() {
     super.initState();
+    _pendingDocId = 'doc_${DateTime.now().millisecondsSinceEpoch}';
     final evaluated = widget.controller.findTaskById(widget.taskId);
     if (evaluated != null) {
       _performerController.text = evaluated.task.performer.label;
@@ -61,12 +70,36 @@ class _TaskDetailSheetState extends State<_TaskDetailSheet> {
 
   @override
   void dispose() {
+    if (!_saved && _docAttachments.isNotEmpty) {
+      unawaited(
+        widget.controller.dossierFileStore.deleteAllForDocument(
+          _pendingDocId,
+          attachments: _docAttachments,
+        ),
+      );
+    }
     _notesController.dispose();
     _performerController.dispose();
     _costController.dispose();
     _docTitleController.dispose();
     _docRefController.dispose();
     super.dispose();
+  }
+
+  Future<void> _pickDocWarrantyDate() async {
+    final now = DateTime.now();
+    final initial =
+        _docWarrantyUntil ?? DateTime(now.year + 2, now.month, now.day);
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: DateTime(2015),
+      lastDate: DateTime(now.year + 30),
+      locale: const Locale('nl', 'NL'),
+    );
+    if (picked != null && mounted) {
+      setState(() => _docWarrantyUntil = picked);
+    }
   }
 
   @override
@@ -357,8 +390,63 @@ class _TaskDetailSheetState extends State<_TaskDetailSheet> {
                             TextField(
                               controller: _docRefController,
                               decoration: const InputDecoration(
-                                labelText: 'Factuur- / rapportnummer (optioneel)',
+                                labelText:
+                                    'Factuur- / rapportnummer (optioneel)',
                               ),
+                            ),
+                            const SizedBox(height: 8),
+                            Material(
+                              color: AppTheme.warmCanvas,
+                              borderRadius: BorderRadius.circular(12),
+                              clipBehavior: Clip.antiAlias,
+                              child: ListTile(
+                                dense: true,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                ),
+                                leading: const Icon(
+                                  Icons.verified_user_outlined,
+                                  size: 20,
+                                  color: AppTheme.statusWarranty,
+                                ),
+                                title: const Text(
+                                  'Garantie t/m (optioneel)',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                subtitle: Text(
+                                  _docWarrantyUntil != null
+                                      ? dateFmt.format(_docWarrantyUntil!)
+                                      : 'Geen einddatum ingesteld',
+                                  style: const TextStyle(fontSize: 12),
+                                ),
+                                trailing: _docWarrantyUntil != null
+                                    ? IconButton(
+                                        tooltip: 'Wis datum',
+                                        icon: const Icon(
+                                          Icons.close_rounded,
+                                          size: 18,
+                                        ),
+                                        onPressed: () => setState(
+                                          () => _docWarrantyUntil = null,
+                                        ),
+                                      )
+                                    : const Icon(
+                                        Icons.calendar_today_outlined,
+                                        size: 18,
+                                      ),
+                                onTap: _pickDocWarrantyDate,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            DossierAttachmentPickerSection(
+                              docId: _pendingDocId,
+                              fileStore: widget.controller.dossierFileStore,
+                              attachments: _docAttachments,
+                              onChanged: (updated) =>
+                                  setState(() => _docAttachments = updated),
                             ),
                           ],
                           const SizedBox(height: 14),
@@ -379,6 +467,7 @@ class _TaskDetailSheetState extends State<_TaskDetailSheet> {
                                     final parsedCost = double.tryParse(
                                       _costController.text.replaceAll(',', '.'),
                                     );
+                                    _saved = true;
                                     await widget.controller.completeTask(
                                       taskId: task.id,
                                       performedBy:
@@ -390,8 +479,11 @@ class _TaskDetailSheetState extends State<_TaskDetailSheet> {
                                       notes: _notesController.text,
                                       costEuro: parsedCost,
                                       saveToDossier: _saveToDossier,
+                                      documentId: _pendingDocId,
                                       documentTitle: _docTitleController.text,
                                       documentReference: _docRefController.text,
+                                      documentWarrantyUntil: _docWarrantyUntil,
+                                      documentAttachments: _docAttachments,
                                     );
                                     if (context.mounted) {
                                       Navigator.of(context).pop();
@@ -439,7 +531,8 @@ class _TaskDetailSheetState extends State<_TaskDetailSheet> {
                             style: const TextStyle(fontWeight: FontWeight.w600),
                           ),
                           subtitle: Text(
-                            '${doc.type.label} • ${dateFmt.format(doc.date)}',
+                            '${doc.type.label} • ${dateFmt.format(doc.date)}'
+                            '${doc.attachments.isNotEmpty ? ' • ${doc.attachments.length} ${doc.attachments.length == 1 ? 'bijlage' : 'bijlagen'}' : ''}',
                           ),
                         ),
                       ),

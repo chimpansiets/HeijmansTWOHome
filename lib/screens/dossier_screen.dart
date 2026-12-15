@@ -2,12 +2,16 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/dossier_item.dart';
+import '../services/dossier_pdf_export_service.dart';
 import '../services/external_action_launcher.dart';
 import '../state/home_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/add_dossier_sheet.dart';
 import '../widgets/add_passport_item_sheet.dart';
+import '../widgets/backup_restore_helper.dart';
+import '../widgets/dossier_attachment_widgets.dart';
 import '../widgets/huispaspoort_tab.dart';
+import '../widgets/warranty_timeline_card.dart';
 import 'aftercare_screen.dart';
 
 class DossierScreen extends StatefulWidget {
@@ -15,10 +19,14 @@ class DossierScreen extends StatefulWidget {
     super.key,
     required this.controller,
     this.actionLauncher = const ExternalActionLauncher(),
+    this.pdfExportService,
+    this.backupHelper = const BackupRestoreHelper(),
   });
 
   final HomeController controller;
   final ExternalActionLauncher actionLauncher;
+  final DossierPdfExportService? pdfExportService;
+  final BackupRestoreHelper backupHelper;
 
   @override
   State<DossierScreen> createState() => _DossierScreenState();
@@ -27,13 +35,29 @@ class DossierScreen extends StatefulWidget {
 class _DossierScreenState extends State<DossierScreen>
     with SingleTickerProviderStateMixin {
   late final TabController _tabController;
+  late final DossierPdfExportService _pdfExportService;
   DossierDocumentType? _typeFilter;
 
   @override
   void initState() {
     super.initState();
+    _pdfExportService = widget.pdfExportService ?? DossierPdfExportService();
     _tabController = TabController(length: 3, vsync: this)
       ..addListener(_handleTabChanged);
+  }
+
+  Future<void> _exportPdf() async {
+    try {
+      await _pdfExportService.layoutWoningdossierPdf(widget.controller);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Kan Woningdossier PDF nu niet genereren.'),
+          ),
+        );
+      }
+    }
   }
 
   void _handleTabChanged() {
@@ -74,6 +98,107 @@ class _DossierScreenState extends State<DossierScreen>
       builder: (_) => _EditInstallationSheet(
         controller: widget.controller,
         installation: installation,
+      ),
+    );
+  }
+
+  Widget _buildDocumentCard(
+    BuildContext context,
+    DossierDocument doc,
+    DateFormat dateFmt,
+  ) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: AppTheme.forestPrimary.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(doc.type.icon, color: AppTheme.forestPrimary),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        doc.title,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 15,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${doc.type.label} • ${doc.categoryName}',
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          color: AppTheme.inkMuted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Verwijderen',
+                  icon: const Icon(
+                    Icons.delete_outline,
+                    size: 20,
+                    color: AppTheme.inkMuted,
+                  ),
+                  onPressed: () =>
+                      widget.controller.deleteDossierDocument(doc.id),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                _DossierTag(text: dateFmt.format(doc.date)),
+                if (doc.provider != null) _DossierTag(text: doc.provider!),
+                if (doc.referenceNumber != null)
+                  _DossierTag(text: 'Ref: ${doc.referenceNumber}'),
+                if (doc.warrantyUntil != null)
+                  _DossierTag(
+                    text: 'Garantie t/m ${dateFmt.format(doc.warrantyUntil!)}',
+                    color: AppTheme.statusWarranty,
+                  ),
+              ],
+            ),
+            if (doc.attachments.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: doc.attachments
+                    .map(
+                      (att) => DossierAttachmentChip(
+                        attachment: att,
+                        fileStore: widget.controller.dossierFileStore,
+                      ),
+                    )
+                    .toList(),
+              ),
+            ],
+            if (doc.notes != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                doc.notes!,
+                style: const TextStyle(fontSize: 13, color: AppTheme.inkMuted),
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -120,6 +245,56 @@ class _DossierScreenState extends State<DossierScreen>
         return Scaffold(
           appBar: AppBar(
             title: const Text('Woningdossier'),
+            actions: [
+              PopupMenuButton<String>(
+                tooltip: 'Exporteren & back-up',
+                onSelected: (action) {
+                  switch (action) {
+                    case 'pdf':
+                      _exportPdf();
+                    case 'backup_export':
+                      widget.backupHelper.exportBackup(
+                        context,
+                        widget.controller,
+                      );
+                    case 'backup_restore':
+                      widget.backupHelper.importBackupWithConfirmation(
+                        context,
+                        widget.controller,
+                      );
+                  }
+                },
+                itemBuilder: (context) => const [
+                  PopupMenuItem<String>(
+                    value: 'pdf',
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.picture_as_pdf_outlined, size: 20),
+                      title: Text('Exporteer als PDF'),
+                    ),
+                  ),
+                  PopupMenuItem<String>(
+                    value: 'backup_export',
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.download_outlined, size: 20),
+                      title: Text('Back-up exporteren (JSON)'),
+                    ),
+                  ),
+                  PopupMenuItem<String>(
+                    value: 'backup_restore',
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.upload_file_outlined, size: 20),
+                      title: Text('Back-up herstellen'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
             bottom: TabBar(
               controller: _tabController,
               labelColor: AppTheme.forestPrimary,
@@ -135,25 +310,27 @@ class _DossierScreenState extends State<DossierScreen>
           body: TabBarView(
             controller: _tabController,
             children: [
-              // TAB 1: Documents & warranty records
-              Column(
+              // TAB 1: Aftercare entry, Warranty timeline & Documents
+              ListView(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 2),
-                    child: _AftercareDossierCard(
-                      controller: widget.controller,
-                      dateFmt: dateFmt,
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) =>
-                              AftercareScreen(controller: widget.controller),
-                        ),
+                  _AftercareDossierCard(
+                    controller: widget.controller,
+                    dateFmt: dateFmt,
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) =>
+                            AftercareScreen(controller: widget.controller),
                       ),
                     ),
                   ),
+                  const SizedBox(height: 10),
+                  WarrantyTimelineCard(
+                    items: widget.controller.warrantyTimelineItems,
+                  ),
                   SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+                    padding: const EdgeInsets.fromLTRB(0, 12, 0, 10),
                     child: Row(
                       children: [
                         FilterChip(
@@ -178,121 +355,21 @@ class _DossierScreenState extends State<DossierScreen>
                       ],
                     ),
                   ),
-                  Expanded(
-                    child: docs.isEmpty
-                        ? const Center(
-                            child: Text(
-                              'Geen documenten in deze categorie.',
-                              style: TextStyle(color: AppTheme.inkMuted),
-                            ),
-                          )
-                        : ListView.separated(
-                            padding: const EdgeInsets.fromLTRB(16, 6, 16, 96),
-                            itemCount: docs.length,
-                            separatorBuilder: (_, _) =>
-                                const SizedBox(height: 10),
-                            itemBuilder: (context, index) {
-                              final doc = docs[index];
-                              return Card(
-                                child: Padding(
-                                  padding: const EdgeInsets.all(14),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Row(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Container(
-                                            padding: const EdgeInsets.all(10),
-                                            decoration: BoxDecoration(
-                                              color: AppTheme.forestPrimary
-                                                  .withValues(alpha: 0.1),
-                                              borderRadius:
-                                                  BorderRadius.circular(12),
-                                            ),
-                                            child: Icon(
-                                              doc.type.icon,
-                                              color: AppTheme.forestPrimary,
-                                            ),
-                                          ),
-                                          const SizedBox(width: 12),
-                                          Expanded(
-                                            child: Column(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
-                                              children: [
-                                                Text(
-                                                  doc.title,
-                                                  style: const TextStyle(
-                                                    fontWeight: FontWeight.w700,
-                                                    fontSize: 15,
-                                                  ),
-                                                ),
-                                                const SizedBox(height: 2),
-                                                Text(
-                                                  '${doc.type.label} • ${doc.categoryName}',
-                                                  style: const TextStyle(
-                                                    fontSize: 12.5,
-                                                    color: AppTheme.inkMuted,
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                          IconButton(
-                                            tooltip: 'Verwijderen',
-                                            icon: const Icon(
-                                              Icons.delete_outline,
-                                              size: 20,
-                                              color: AppTheme.inkMuted,
-                                            ),
-                                            onPressed: () => widget.controller
-                                                .deleteDossierDocument(doc.id),
-                                          ),
-                                        ],
-                                      ),
-                                      const SizedBox(height: 10),
-                                      Wrap(
-                                        spacing: 8,
-                                        runSpacing: 6,
-                                        children: [
-                                          _DossierTag(
-                                            text: dateFmt.format(doc.date),
-                                          ),
-                                          if (doc.provider != null)
-                                            _DossierTag(text: doc.provider!),
-                                          if (doc.referenceNumber != null)
-                                            _DossierTag(
-                                              text:
-                                                  'Ref: ${doc.referenceNumber}',
-                                            ),
-                                          if (doc.warrantyUntil != null)
-                                            _DossierTag(
-                                              text:
-                                                  'Garantie t/m ${dateFmt.format(doc.warrantyUntil!)}',
-                                              color: AppTheme.statusWarranty,
-                                            ),
-                                        ],
-                                      ),
-                                      if (doc.notes != null) ...[
-                                        const SizedBox(height: 8),
-                                        Text(
-                                          doc.notes!,
-                                          style: const TextStyle(
-                                            fontSize: 13,
-                                            color: AppTheme.inkMuted,
-                                          ),
-                                        ),
-                                      ],
-                                    ],
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                  ),
+                  if (docs.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 32),
+                      child: Center(
+                        child: Text(
+                          'Geen documenten in deze categorie.',
+                          style: TextStyle(color: AppTheme.inkMuted),
+                        ),
+                      ),
+                    )
+                  else
+                    for (var i = 0; i < docs.length; i++) ...[
+                      if (i > 0) const SizedBox(height: 10),
+                      _buildDocumentCard(context, docs[i], dateFmt),
+                    ],
                 ],
               ),
 
