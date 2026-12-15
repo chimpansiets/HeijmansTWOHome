@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import '../models/home_profile.dart';
 import '../state/home_controller.dart';
 import '../theme/app_theme.dart';
+import '../widgets/weather_settings_card.dart';
 
 class OnboardingScreen extends StatefulWidget {
   const OnboardingScreen({super.key, required this.controller});
@@ -626,6 +627,12 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             ),
           ),
         ],
+        const SizedBox(height: 14),
+        OnboardingWeatherCard(
+          controller: widget.controller,
+          draft: _draft,
+          onChanged: (updated) => setState(() => _draft = updated),
+        ),
         const SizedBox(height: 18),
         Container(
           padding: const EdgeInsets.all(16),

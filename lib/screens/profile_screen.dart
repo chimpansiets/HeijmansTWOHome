@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 
 import '../state/home_controller.dart';
 import '../theme/app_theme.dart';
+import '../widgets/weather_settings_card.dart';
 
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key, required this.controller});
@@ -307,6 +308,15 @@ class ProfileScreen extends StatelessWidget {
               ),
             ),
           ),
+
+          // Weer-triggers (Open-Meteo)
+          const SizedBox(height: 22),
+          const _SectionHeader(
+            title: 'Weer-triggers (Open-Meteo)',
+            subtitle:
+                'Automatische meldingen bij storm/sneeuw, nachtvorst en droogte',
+          ),
+          WeatherSettingsCard(controller: controller),
 
           // Meldingsvoorkeuren
           const SizedBox(height: 22),

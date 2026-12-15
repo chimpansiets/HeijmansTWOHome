@@ -28,6 +28,11 @@ class HomeProfile {
     required this.bundleSeasonalReminders,
     required this.warrantyLeadDays,
     required this.monthlySmokeAlarmReminder,
+    this.postcode,
+    this.locationName,
+    this.latitude,
+    this.longitude,
+    this.weatherAlertsEnabled = false,
   });
 
   factory HomeProfile.initial() {
@@ -55,6 +60,7 @@ class HomeProfile {
       bundleSeasonalReminders: true,
       warrantyLeadDays: 30,
       monthlySmokeAlarmReminder: true,
+      weatherAlertsEnabled: false,
     );
   }
 
@@ -82,6 +88,15 @@ class HomeProfile {
   final bool bundleSeasonalReminders;
   final int warrantyLeadDays;
   final bool monthlySmokeAlarmReminder;
+
+  // Optional weather trigger location & opt-in (Open-Meteo)
+  final String? postcode;
+  final String? locationName;
+  final double? latitude;
+  final double? longitude;
+  final bool weatherAlertsEnabled;
+
+  bool get hasWeatherLocation => latitude != null && longitude != null;
 
   /// First 6 months (~183 days) after delivery is the construction dust phase.
   bool isInConstructionDustPhase([DateTime? reference]) {
@@ -123,6 +138,12 @@ class HomeProfile {
     bool? bundleSeasonalReminders,
     int? warrantyLeadDays,
     bool? monthlySmokeAlarmReminder,
+    String? postcode,
+    String? locationName,
+    double? latitude,
+    double? longitude,
+    bool? weatherAlertsEnabled,
+    bool clearWeatherLocation = false,
   }) {
     return HomeProfile(
       hasCompletedOnboarding:
@@ -148,6 +169,14 @@ class HomeProfile {
       warrantyLeadDays: warrantyLeadDays ?? this.warrantyLeadDays,
       monthlySmokeAlarmReminder:
           monthlySmokeAlarmReminder ?? this.monthlySmokeAlarmReminder,
+      postcode: clearWeatherLocation ? null : (postcode ?? this.postcode),
+      locationName: clearWeatherLocation
+          ? null
+          : (locationName ?? this.locationName),
+      latitude: clearWeatherLocation ? null : (latitude ?? this.latitude),
+      longitude: clearWeatherLocation ? null : (longitude ?? this.longitude),
+      weatherAlertsEnabled:
+          weatherAlertsEnabled ?? this.weatherAlertsEnabled,
     );
   }
 
@@ -172,6 +201,11 @@ class HomeProfile {
         'bundleSeasonalReminders': bundleSeasonalReminders,
         'warrantyLeadDays': warrantyLeadDays,
         'monthlySmokeAlarmReminder': monthlySmokeAlarmReminder,
+        'postcode': postcode,
+        'locationName': locationName,
+        'latitude': latitude,
+        'longitude': longitude,
+        'weatherAlertsEnabled': weatherAlertsEnabled,
       };
 
   factory HomeProfile.fromJson(Map<String, dynamic> json) {
@@ -214,6 +248,11 @@ class HomeProfile {
       monthlySmokeAlarmReminder:
           json['monthlySmokeAlarmReminder'] as bool? ??
           fallback.monthlySmokeAlarmReminder,
+      postcode: json['postcode'] as String?,
+      locationName: json['locationName'] as String?,
+      latitude: (json['latitude'] as num?)?.toDouble(),
+      longitude: (json['longitude'] as num?)?.toDouble(),
+      weatherAlertsEnabled: json['weatherAlertsEnabled'] as bool? ?? false,
     );
   }
 }

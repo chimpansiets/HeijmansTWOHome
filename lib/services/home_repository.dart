@@ -6,6 +6,7 @@ import '../models/home_profile.dart';
 import '../models/maintenance_task.dart';
 import '../models/mjop_models.dart';
 import '../models/seasonal_walkthrough_session.dart';
+import '../models/weather_alert.dart';
 
 class PersistedHomeState {
   const PersistedHomeState({
@@ -20,6 +21,8 @@ class PersistedHomeState {
     this.disabledDefaultMjopItemIds = const {},
     this.currentReserveEuro,
     this.activeWalkthrough,
+    this.weatherSnapshot,
+    this.dismissedWeatherEventKeys = const [],
   });
 
   final HomeProfile profile;
@@ -33,6 +36,8 @@ class PersistedHomeState {
   final Set<String> disabledDefaultMjopItemIds;
   final double? currentReserveEuro;
   final SeasonalWalkthroughSession? activeWalkthrough;
+  final WeatherSnapshot? weatherSnapshot;
+  final List<String> dismissedWeatherEventKeys;
 }
 
 class HomeRepository {
@@ -121,6 +126,17 @@ class HomeRepository {
           ? SeasonalWalkthroughSession.fromJson(walkthroughRaw)
           : null;
 
+      final weatherSnapshotRaw =
+          map['weatherSnapshot'] as Map<String, dynamic>?;
+      final weatherSnapshot = weatherSnapshotRaw != null
+          ? WeatherSnapshot.fromJson(weatherSnapshotRaw)
+          : null;
+
+      final dismissedWeatherEventKeys =
+          ((map['dismissedWeatherEventKeys'] as List<dynamic>?) ?? const [])
+              .whereType<String>()
+              .toList();
+
       return PersistedHomeState(
         profile: profile,
         logsByTaskId: logsByTaskId,
@@ -133,6 +149,8 @@ class HomeRepository {
         disabledDefaultMjopItemIds: disabledDefaultMjopItemIds,
         currentReserveEuro: currentReserveEuro,
         activeWalkthrough: activeWalkthrough,
+        weatherSnapshot: weatherSnapshot,
+        dismissedWeatherEventKeys: dismissedWeatherEventKeys,
       );
     } catch (_) {
       return null;
@@ -159,6 +177,9 @@ class HomeRepository {
       'currentReserveEuro': state.currentReserveEuro,
       if (state.activeWalkthrough != null)
         'activeWalkthrough': state.activeWalkthrough!.toJson(),
+      if (state.weatherSnapshot != null)
+        'weatherSnapshot': state.weatherSnapshot!.toJson(),
+      'dismissedWeatherEventKeys': state.dismissedWeatherEventKeys,
     };
     await prefs.setString(_storageKey, jsonEncode(payload));
   }
