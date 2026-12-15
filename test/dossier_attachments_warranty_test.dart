@@ -16,6 +16,7 @@ import 'package:heijmans_two_home/models/home_profile.dart';
 import 'package:heijmans_two_home/models/house_passport.dart';
 import 'package:heijmans_two_home/models/maintenance_task.dart';
 import 'package:heijmans_two_home/models/mjop_models.dart';
+import 'package:heijmans_two_home/models/seasonal_walkthrough_session.dart';
 import 'package:heijmans_two_home/models/warranty_timeline_item.dart';
 import 'package:heijmans_two_home/models/weather_alert.dart';
 import 'package:heijmans_two_home/screens/dossier_screen.dart';
@@ -23,6 +24,7 @@ import 'package:heijmans_two_home/screens/profile_screen.dart';
 import 'package:heijmans_two_home/services/dossier_file_store.dart';
 import 'package:heijmans_two_home/services/dossier_pdf_export_service.dart';
 import 'package:heijmans_two_home/services/home_repository.dart';
+import 'package:heijmans_two_home/services/notification_scheduler_service.dart';
 import 'package:heijmans_two_home/state/home_controller.dart';
 import 'package:heijmans_two_home/theme/app_theme.dart';
 import 'package:heijmans_two_home/widgets/add_dossier_sheet.dart';
@@ -347,6 +349,15 @@ void main() {
         ],
         disabledDefaultMjopItemIds: const {'mjop_pv_inverter'},
         currentReserveEuro: 2400,
+        activeWalkthrough: SeasonalWalkthroughSession(
+          season: SeasonalBundle.spring,
+          taskIds: const ['vent_wtw_filter_replace', 'ext_gutters_roofs'],
+          currentIndex: 1,
+          completedTaskIds: const ['vent_wtw_filter_replace'],
+          skippedTaskIds: const [],
+          sessionTotalCostEuro: 35.0,
+          startedAt: DateTime(2026, 12, 10),
+        ),
         weatherSnapshot: WeatherSnapshot(
           fetchedAt: DateTime(2026, 12, 15, 8),
           latitude: 51.44,
@@ -399,6 +410,8 @@ void main() {
       expect(restored.customMjopItems.single.id, 'mjop_1');
       expect(restored.disabledDefaultMjopItemIds, {'mjop_pv_inverter'});
       expect(restored.currentReserveEuro, 2400);
+      expect(restored.activeWalkthrough?.season, SeasonalBundle.spring);
+      expect(restored.activeWalkthrough?.currentIndex, 1);
       expect(restored.weatherSnapshot?.locationName, 'Eindhoven');
       expect(restored.dismissedWeatherEventKeys, ['frost_2026-12-15']);
       expect(restored.deliveryDefects.single.heijmansReference, 'HZ-1234');
@@ -563,8 +576,11 @@ void main() {
       expect(savedDoc.warrantyUntil, DateTime(2028, 12, 15));
     });
 
-    test('exportBackupJson and restoreBackupJson round-trip controller state', () async {
-      final source = HomeController(dossierFileStore: store);
+    test('exportBackupJson and restoreBackupJson round-trip controller state and resync notifications', () async {
+      final source = HomeController(
+        dossierFileStore: store,
+        notificationClient: _StubNotificationClient(),
+      );
       await source.completeOnboarding(
         source.profile.copyWith(
           homeName: 'Woning Backup Test',
@@ -580,9 +596,15 @@ void main() {
 
       final backupJson = source.exportBackupJson();
 
-      // Create a fresh controller with clean preferences and restore.
+      // Create a fresh controller with granted notification permission and restore.
       SharedPreferences.setMockInitialValues({});
-      final target = HomeController(dossierFileStore: store);
+      final notifClient = _StubNotificationClient();
+      final target = HomeController(
+        dossierFileStore: store,
+        notificationClient: notifClient,
+      );
+      await target.init();
+      final syncsBeforeRestore = notifClient.syncCalls;
       expect(target.profile.homeName, isNot('Woning Backup Test'));
 
       await target.restoreBackupJson(backupJson);
@@ -592,6 +614,7 @@ void main() {
         target.logsByTaskId['vent_wtw_filter_replace']?.single.costEuro,
         39.95,
       );
+      expect(notifClient.syncCalls, greaterThan(syncsBeforeRestore));
     });
   });
 
@@ -988,4 +1011,38 @@ class _InMemoryDossierFileStore extends DossierFileStore {
       _files.remove(a.relativePath);
     }
   }
+}
+
+class _StubNotificationClient implements LocalNotificationClient {
+  int syncCalls = 0;
+
+  @override
+  Future<void> initialize({
+    required ValueChanged<String> onNotificationTap,
+  }) async {}
+
+  @override
+  Future<String?> getInitialNotificationPayload() async => null;
+
+  @override
+  Future<NotificationPermissionStatus> getPermissionStatus() async =>
+      NotificationPermissionStatus.granted;
+
+  @override
+  Future<NotificationPermissionStatus> requestPermission() async =>
+      NotificationPermissionStatus.granted;
+
+  @override
+  Future<void> syncPlan(List<ScheduledNotificationItem> plan) async {
+    syncCalls += 1;
+  }
+
+  @override
+  Future<void> cancelAll() async {}
+
+  @override
+  Future<void> showTestNotification() async {}
+
+  @override
+  Future<bool> openSystemSettings() async => true;
 }

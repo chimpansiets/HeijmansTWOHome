@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../state/home_controller.dart';
+import '../widgets/task_detail_sheet.dart';
 import 'dossier_screen.dart';
 import 'home_screen.dart';
 import 'maintenance_screen.dart';
@@ -17,6 +18,80 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   int _selectedIndex = 0;
+  MaintenanceViewMode? _requestedMaintenanceMode;
+  int _maintenanceModeVersion = 0;
+  bool _handlingNotificationPayload = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_onControllerChanged);
+    _scheduleNotificationPayloadCheck();
+  }
+
+  @override
+  void didUpdateWidget(covariant AppShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_onControllerChanged);
+      widget.controller.addListener(_onControllerChanged);
+      _scheduleNotificationPayloadCheck();
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_onControllerChanged);
+    super.dispose();
+  }
+
+  void _onControllerChanged() {
+    if (widget.controller.pendingNotificationPayload != null) {
+      _scheduleNotificationPayloadCheck();
+    }
+  }
+
+  void _scheduleNotificationPayloadCheck() {
+    if (_handlingNotificationPayload) return;
+    if (widget.controller.pendingNotificationPayload == null) return;
+    _handlingNotificationPayload = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _handlingNotificationPayload = false;
+      if (!mounted) return;
+      _consumeNotificationPayload();
+    });
+  }
+
+  void _consumeNotificationPayload() {
+    final payload = widget.controller.consumePendingNotificationPayload();
+    if (payload == null || payload.isEmpty) return;
+
+    if (payload.startsWith('task:')) {
+      final taskId = payload.substring('task:'.length).trim();
+      setState(() => _selectedIndex = 1);
+      if (taskId.isNotEmpty && widget.controller.findTaskById(taskId) != null) {
+        showTaskDetailSheet(
+          context,
+          controller: widget.controller,
+          taskId: taskId,
+        );
+      }
+      return;
+    }
+
+    if (payload.startsWith('season:')) {
+      setState(() {
+        _selectedIndex = 1;
+        _requestedMaintenanceMode = MaintenanceViewMode.seasons;
+        _maintenanceModeVersion++;
+      });
+      return;
+    }
+
+    if (payload.startsWith('dossier:')) {
+      setState(() => _selectedIndex = 2);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -30,7 +105,11 @@ class _AppShellState extends State<AppShell> {
             controller: widget.controller,
             onNavigateToTab: (index) => setState(() => _selectedIndex = index),
           ),
-          MaintenanceScreen(controller: widget.controller),
+          MaintenanceScreen(
+            controller: widget.controller,
+            requestedViewMode: _requestedMaintenanceMode,
+            viewModeRequestVersion: _maintenanceModeVersion,
+          ),
           DossierScreen(controller: widget.controller),
           ProfileScreen(controller: widget.controller),
         ];

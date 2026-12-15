@@ -10,23 +10,47 @@ import '../widgets/task_detail_sheet.dart';
 import 'budget_mjop_screen.dart';
 import 'seasonal_walkthrough_screen.dart';
 
-enum _MaintenanceViewMode { agenda, seasons, categories }
+enum MaintenanceViewMode { agenda, seasons, categories }
 
 enum _TaskFilter { all, actionNeeded, warranty, diy, pro }
 
 class MaintenanceScreen extends StatefulWidget {
-  const MaintenanceScreen({super.key, required this.controller});
+  const MaintenanceScreen({
+    super.key,
+    required this.controller,
+    this.requestedViewMode,
+    this.viewModeRequestVersion = 0,
+  });
 
   final HomeController controller;
+  final MaintenanceViewMode? requestedViewMode;
+  final int viewModeRequestVersion;
 
   @override
   State<MaintenanceScreen> createState() => _MaintenanceScreenState();
 }
 
 class _MaintenanceScreenState extends State<MaintenanceScreen> {
-  _MaintenanceViewMode _viewMode = _MaintenanceViewMode.agenda;
+  MaintenanceViewMode _viewMode = MaintenanceViewMode.agenda;
   _TaskFilter _filter = _TaskFilter.all;
   String _searchQuery = '';
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.requestedViewMode != null) {
+      _viewMode = widget.requestedViewMode!;
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant MaintenanceScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.requestedViewMode != null &&
+        widget.viewModeRequestVersion != oldWidget.viewModeRequestVersion) {
+      setState(() => _viewMode = widget.requestedViewMode!);
+    }
+  }
 
   List<EvaluatedMaintenanceTask> _applyFilters(
     List<EvaluatedMaintenanceTask> source,
@@ -85,6 +109,53 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
       appBar: AppBar(
         title: const Text('Onderhoud'),
         actions: [
+          PopupMenuButton<String>(
+            tooltip: 'Agenda-export (.ics)',
+            icon: const Icon(Icons.event_available_outlined),
+            onSelected: (value) async {
+              switch (value) {
+                case 'full':
+                  await widget.controller.exportFullScheduleToCalendar();
+                case 'spring':
+                  await widget.controller.exportSeasonalRoundToCalendar(
+                    SeasonalBundle.spring,
+                  );
+                case 'autumn':
+                  await widget.controller.exportSeasonalRoundToCalendar(
+                    SeasonalBundle.autumn,
+                  );
+              }
+            },
+            itemBuilder: (context) => const [
+              PopupMenuItem(
+                value: 'full',
+                child: ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.calendar_month_outlined, size: 20),
+                  title: Text('Exporteer onderhoudsagenda (.ics)'),
+                ),
+              ),
+              PopupMenuItem(
+                value: 'spring',
+                child: ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.wb_sunny_outlined, size: 20),
+                  title: Text('Voorjaarsronde (.ics)'),
+                ),
+              ),
+              PopupMenuItem(
+                value: 'autumn',
+                child: ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.eco_outlined, size: 20),
+                  title: Text('Najaarsronde (.ics)'),
+                ),
+              ),
+            ],
+          ),
           IconButton(
             tooltip: 'Budget & MJOP',
             onPressed: () => Navigator.of(context).push(
@@ -138,20 +209,20 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
                 const SizedBox(height: 10),
                 SizedBox(
                   width: double.infinity,
-                  child: SegmentedButton<_MaintenanceViewMode>(
+                  child: SegmentedButton<MaintenanceViewMode>(
                     segments: const [
                       ButtonSegment(
-                        value: _MaintenanceViewMode.agenda,
+                        value: MaintenanceViewMode.agenda,
                         label: Text('Prioriteit'),
                         icon: Icon(Icons.checklist_rounded, size: 17),
                       ),
                       ButtonSegment(
-                        value: _MaintenanceViewMode.seasons,
+                        value: MaintenanceViewMode.seasons,
                         label: Text('Seizoenen'),
                         icon: Icon(Icons.wb_sunny_outlined, size: 17),
                       ),
                       ButtonSegment(
-                        value: _MaintenanceViewMode.categories,
+                        value: MaintenanceViewMode.categories,
                         label: Text('Categorie'),
                         icon: Icon(Icons.grid_view_rounded, size: 17),
                       ),
@@ -187,9 +258,9 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
           ),
           Expanded(
             child: switch (_viewMode) {
-              _MaintenanceViewMode.agenda => _buildAgendaList(filtered),
-              _MaintenanceViewMode.seasons => _buildSeasonsList(filtered),
-              _MaintenanceViewMode.categories => _buildCategoriesList(filtered),
+              MaintenanceViewMode.agenda => _buildAgendaList(filtered),
+              MaintenanceViewMode.seasons => _buildSeasonsList(filtered),
+              MaintenanceViewMode.categories => _buildCategoriesList(filtered),
             },
           ),
         ],
@@ -283,6 +354,11 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
                   season: SeasonalBundle.spring,
                 )
               : null,
+          onExportIcs: hasSpringTasks
+              ? () => widget.controller.exportSeasonalRoundToCalendar(
+                  SeasonalBundle.spring,
+                )
+              : null,
           onTaskTap: (id) => showTaskDetailSheet(
             context,
             controller: widget.controller,
@@ -306,6 +382,11 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
                   context,
                   controller: widget.controller,
                   season: SeasonalBundle.autumn,
+                )
+              : null,
+          onExportIcs: hasAutumnTasks
+              ? () => widget.controller.exportSeasonalRoundToCalendar(
+                  SeasonalBundle.autumn,
                 )
               : null,
           onTaskTap: (id) => showTaskDetailSheet(
@@ -423,6 +504,7 @@ class _SeasonSection extends StatelessWidget {
     required this.onQuickComplete,
     this.actionLabel,
     this.onStartWalkthrough,
+    this.onExportIcs,
   });
 
   final String title;
@@ -434,6 +516,7 @@ class _SeasonSection extends StatelessWidget {
   final ValueChanged<EvaluatedMaintenanceTask> onQuickComplete;
   final String? actionLabel;
   final VoidCallback? onStartWalkthrough;
+  final VoidCallback? onExportIcs;
 
   @override
   Widget build(BuildContext context) {
@@ -477,16 +560,38 @@ class _SeasonSection extends StatelessWidget {
         ),
         if (actionLabel != null && onStartWalkthrough != null) ...[
           const SizedBox(height: 10),
-          FilledButton.tonalIcon(
-            onPressed: onStartWalkthrough,
-            style: FilledButton.styleFrom(
-              backgroundColor: color.withValues(alpha: 0.14),
-              foregroundColor: AppTheme.inkDark,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              visualDensity: VisualDensity.compact,
-            ),
-            icon: Icon(Icons.play_arrow_rounded, size: 18, color: color),
-            label: Text(actionLabel!),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FilledButton.tonalIcon(
+                onPressed: onStartWalkthrough,
+                style: FilledButton.styleFrom(
+                  backgroundColor: color.withValues(alpha: 0.14),
+                  foregroundColor: AppTheme.inkDark,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
+                  visualDensity: VisualDensity.compact,
+                ),
+                icon: Icon(Icons.play_arrow_rounded, size: 18, color: color),
+                label: Text(actionLabel!),
+              ),
+              if (onExportIcs != null)
+                OutlinedButton.icon(
+                  onPressed: onExportIcs,
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  icon: const Icon(Icons.event_available_outlined, size: 17),
+                  label: const Text('Agenda (.ics)'),
+                ),
+            ],
           ),
         ],
         const SizedBox(height: 10),
