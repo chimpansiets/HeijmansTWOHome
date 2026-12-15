@@ -33,6 +33,10 @@
 	</array>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>Maak foto's van opleverpunten en nazorgmeldingen voor je woningdossier.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Selecteer foto's van opleverpunten uit je fotobibliotheek voor je woningdossier.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

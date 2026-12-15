@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/default_rooms_and_ral.dart';
+import '../models/delivery_defect.dart';
 import '../models/dossier_item.dart';
 import '../models/home_profile.dart';
 import '../models/house_passport.dart';
@@ -26,6 +27,7 @@ class PersistedHomeState {
     this.activeWalkthrough,
     this.weatherSnapshot,
     this.dismissedWeatherEventKeys = const [],
+    this.deliveryDefects = const [],
   });
 
   final HomeProfile profile;
@@ -42,6 +44,7 @@ class PersistedHomeState {
   final SeasonalWalkthroughSession? activeWalkthrough;
   final WeatherSnapshot? weatherSnapshot;
   final List<String> dismissedWeatherEventKeys;
+  final List<DeliveryDefect> deliveryDefects;
 }
 
 class HomeRepository {
@@ -147,6 +150,12 @@ class HomeRepository {
               .whereType<String>()
               .toList();
 
+      final deliveryDefects =
+          ((map['deliveryDefects'] as List<dynamic>?) ?? const [])
+              .whereType<Map<String, dynamic>>()
+              .map(DeliveryDefect.fromJson)
+              .toList();
+
       return PersistedHomeState(
         profile: profile,
         logsByTaskId: logsByTaskId,
@@ -162,6 +171,7 @@ class HomeRepository {
         activeWalkthrough: activeWalkthrough,
         weatherSnapshot: weatherSnapshot,
         dismissedWeatherEventKeys: dismissedWeatherEventKeys,
+        deliveryDefects: deliveryDefects,
       );
     } catch (_) {
       return null;
@@ -193,6 +203,7 @@ class HomeRepository {
       if (state.weatherSnapshot != null)
         'weatherSnapshot': state.weatherSnapshot!.toJson(),
       'dismissedWeatherEventKeys': state.dismissedWeatherEventKeys,
+      'deliveryDefects': state.deliveryDefects.map((e) => e.toJson()).toList(),
     };
     await prefs.setString(_storageKey, jsonEncode(payload));
   }

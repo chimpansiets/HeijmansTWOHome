@@ -8,6 +8,7 @@ import '../theme/app_theme.dart';
 import '../widgets/add_dossier_sheet.dart';
 import '../widgets/add_passport_item_sheet.dart';
 import '../widgets/huispaspoort_tab.dart';
+import 'aftercare_screen.dart';
 
 class DossierScreen extends StatefulWidget {
   const DossierScreen({
@@ -137,9 +138,22 @@ class _DossierScreenState extends State<DossierScreen>
               // TAB 1: Documents & warranty records
               Column(
                 children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 2),
+                    child: _AftercareDossierCard(
+                      controller: widget.controller,
+                      dateFmt: dateFmt,
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) =>
+                              AftercareScreen(controller: widget.controller),
+                        ),
+                      ),
+                    ),
+                  ),
                   SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
                     child: Row(
                       children: [
                         FilterChip(
@@ -656,6 +670,92 @@ class _EditInstallationSheetState extends State<_EditInstallationSheet> {
                   if (context.mounted) Navigator.of(context).pop();
                 },
                 child: const Text('Gegevens opslaan'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _AftercareDossierCard extends StatelessWidget {
+  const _AftercareDossierCard({
+    required this.controller,
+    required this.dateFmt,
+    required this.onTap,
+  });
+
+  final HomeController controller;
+  final DateFormat dateFmt;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final openCount = controller.openDeliveryDefects.length;
+    final totalCount = controller.deliveryDefects.length;
+    final nextMilestone = controller.nextRelevantAftercareMilestone;
+
+    final String subtitle;
+    if (openCount > 0) {
+      subtitle =
+          '$openCount openstaand${openCount == 1 ? ' punt' : 'e punten'} • Heijmans Nazorg & mijlpalen';
+    } else if (totalCount > 0) {
+      subtitle = 'Alle $totalCount punten opgelost • Mijlpalen & export';
+    } else if (nextMilestone != null) {
+      subtitle =
+          'Opleverpunten, foto\'s & mijlpalen (${dateFmt.format(nextMilestone.targetDate)})';
+    } else {
+      subtitle = 'Opleverpunten per ruimte, foto\'s & Woningborg-mijlpalen';
+    }
+
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: AppTheme.forestPrimary.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Icon(
+                  Icons.checklist_rtl_rounded,
+                  color: AppTheme.forestPrimary,
+                  size: 22,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Opleverpunten & Nazorg',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 14.5,
+                        color: AppTheme.inkDark,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppTheme.inkMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Icon(
+                Icons.chevron_right_rounded,
+                color: AppTheme.inkMuted,
               ),
             ],
           ),
