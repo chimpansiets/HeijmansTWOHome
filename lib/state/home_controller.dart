@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../data/default_dossier_data.dart';
@@ -10,12 +12,19 @@ import '../models/house_passport.dart';
 import '../models/maintenance_task.dart';
 import '../models/mjop_models.dart';
 import '../models/seasonal_walkthrough_session.dart';
+import '../models/weather_alert.dart';
 import '../services/home_repository.dart';
 import '../services/mjop_calculator.dart';
+import '../services/open_meteo_service.dart';
 
 class HomeController extends ChangeNotifier {
-  HomeController({HomeRepository? repository})
-    : _repository = repository ?? HomeRepository() {
+  HomeController({
+    HomeRepository? repository,
+    OpenMeteoService? weatherService,
+    DateTime Function()? clock,
+  }) : _repository = repository ?? HomeRepository(),
+       _weatherService = weatherService ?? OpenMeteoService(),
+       _clock = clock ?? DateTime.now {
     _profile = HomeProfile.initial();
     _installations = createDefaultInstallations();
     _dossierDocuments = createDefaultDossierDocuments(_profile.deliveryDate);
@@ -23,7 +32,12 @@ class HomeController extends ChangeNotifier {
     _usageByTaskId = {'water_quooker_cube': 950};
   }
 
+  static const Duration weatherCacheTtl = Duration(hours: 6);
+  static const int _maxDismissedWeatherKeys = 30;
+
   final HomeRepository _repository;
+  final OpenMeteoService _weatherService;
+  final DateTime Function() _clock;
   final MjopCalculator _mjopCalculator = const MjopCalculator();
 
   bool _isLoaded = false;
@@ -39,6 +53,11 @@ class HomeController extends ChangeNotifier {
   Set<String> _disabledDefaultMjopItemIds = {};
   double? _currentReserveEuro;
   SeasonalWalkthroughSession? _activeWalkthrough;
+  WeatherSnapshot? _weatherSnapshot;
+  List<String> _dismissedWeatherEventKeys = [];
+  List<WeatherAlert> _activeWeatherAlerts = const [];
+  bool _isRefreshingWeather = false;
+  String? _lastWeatherError;
 
   bool get isLoaded => _isLoaded;
   HomeProfile get profile => _profile;
@@ -72,6 +91,13 @@ class HomeController extends ChangeNotifier {
   Set<String> get disabledDefaultMjopItemIds =>
       Set.unmodifiable(_disabledDefaultMjopItemIds);
   double? get currentReserveEuro => _currentReserveEuro;
+  WeatherSnapshot? get weatherSnapshot => _weatherSnapshot;
+  List<WeatherAlert> get activeWeatherAlerts =>
+      List.unmodifiable(_activeWeatherAlerts);
+  bool get isRefreshingWeather => _isRefreshingWeather;
+  String? get lastWeatherError => _lastWeatherError;
+  List<String> get dismissedWeatherEventKeys =>
+      List.unmodifiable(_dismissedWeatherEventKeys);
 
   List<MjopCapitalItem> get activeMjopCapitalItems => [
         ...activeDefaultMjopItemsFor(
@@ -104,10 +130,22 @@ class HomeController extends ChangeNotifier {
           (loadedWalkthrough != null && !loadedWalkthrough.isStale())
           ? loadedWalkthrough
           : null;
+      _weatherSnapshot = saved.weatherSnapshot;
+      _dismissedWeatherEventKeys = List<String>.from(
+        saved.dismissedWeatherEventKeys,
+      );
       _pruneActiveWalkthrough();
     }
+    _recomputeWeatherAlerts();
     _isLoaded = true;
     notifyListeners();
+
+    if (_profile.weatherAlertsEnabled &&
+        _profile.hasWeatherLocation &&
+        (_weatherSnapshot == null ||
+            _weatherSnapshot!.isStale(now: _clock(), ttl: weatherCacheTtl))) {
+      unawaited(refreshWeatherAlerts(force: false, silent: true));
+    }
   }
 
   Future<void> _persist() async {
@@ -125,6 +163,8 @@ class HomeController extends ChangeNotifier {
         disabledDefaultMjopItemIds: _disabledDefaultMjopItemIds,
         currentReserveEuro: _currentReserveEuro,
         activeWalkthrough: _activeWalkthrough,
+        weatherSnapshot: _weatherSnapshot,
+        dismissedWeatherEventKeys: _dismissedWeatherEventKeys,
       ),
     );
   }
@@ -441,7 +481,11 @@ class HomeController extends ChangeNotifier {
 
   Future<void> updateProfile(HomeProfile updated) async {
     _profile = updated;
+    if (!_profile.weatherAlertsEnabled) {
+      _lastWeatherError = null;
+    }
     _pruneActiveWalkthrough();
+    _recomputeWeatherAlerts();
     notifyListeners();
     await _persist();
   }
@@ -452,8 +496,13 @@ class HomeController extends ChangeNotifier {
       _dossierDocuments = createDefaultDossierDocuments(_profile.deliveryDate);
     }
     _pruneActiveWalkthrough();
+    _recomputeWeatherAlerts();
     notifyListeners();
     await _persist();
+
+    if (_profile.weatherAlertsEnabled && _profile.hasWeatherLocation) {
+      unawaited(refreshWeatherAlerts(force: false, silent: true));
+    }
   }
 
   Future<void> reopenOnboarding() async {
@@ -518,6 +567,7 @@ class HomeController extends ChangeNotifier {
       _usageByTaskId[taskId] = 0;
     }
 
+    _recomputeWeatherAlerts();
     notifyListeners();
     await _persist();
   }
@@ -836,6 +886,144 @@ class HomeController extends ChangeNotifier {
 
   Future<void> clearWalkthrough() async {
     _activeWalkthrough = null;
+    notifyListeners();
+    await _persist();
+  }
+
+  // --- Weather Triggers (Open-Meteo) ---
+
+  void _recomputeWeatherAlerts() {
+    if (!_profile.weatherAlertsEnabled || _weatherSnapshot == null) {
+      _activeWeatherAlerts = const [];
+      return;
+    }
+    _activeWeatherAlerts = evaluateWeatherTriggers(
+      snapshot: _weatherSnapshot!,
+      profile: _profile,
+      logsByTaskId: _logsByTaskId,
+      dismissedEventKeys: _dismissedWeatherEventKeys.toSet(),
+      now: _clock(),
+    );
+  }
+
+  Future<List<WeatherLocationCandidate>> searchWeatherLocations(String query) {
+    return _weatherService.searchLocations(query);
+  }
+
+  Future<void> setWeatherAlertsEnabled(bool enabled) async {
+    _profile = _profile.copyWith(weatherAlertsEnabled: enabled);
+    _lastWeatherError = null;
+    _recomputeWeatherAlerts();
+    notifyListeners();
+    await _persist();
+
+    if (enabled && _profile.hasWeatherLocation) {
+      await refreshWeatherAlerts(force: false);
+    }
+  }
+
+  Future<bool> setWeatherLocation({
+    required String locationName,
+    required double latitude,
+    required double longitude,
+    String? postcode,
+    bool enableAlerts = true,
+  }) async {
+    _profile = _profile.copyWith(
+      postcode: postcode,
+      locationName: locationName,
+      latitude: latitude,
+      longitude: longitude,
+      weatherAlertsEnabled: enableAlerts || _profile.weatherAlertsEnabled,
+    );
+    _lastWeatherError = null;
+    _recomputeWeatherAlerts();
+    notifyListeners();
+    await _persist();
+
+    if (_profile.weatherAlertsEnabled) {
+      return refreshWeatherAlerts(force: true);
+    }
+    return true;
+  }
+
+  Future<bool> refreshWeatherAlerts({
+    bool force = false,
+    bool silent = false,
+  }) async {
+    if (!_profile.weatherAlertsEnabled || !_profile.hasWeatherLocation) {
+      _lastWeatherError = null;
+      _recomputeWeatherAlerts();
+      notifyListeners();
+      return false;
+    }
+
+    final now = _clock();
+    final snapshot = _weatherSnapshot;
+    final sameCoordinates =
+        snapshot != null &&
+        (snapshot.latitude - _profile.latitude!).abs() < 0.001 &&
+        (snapshot.longitude - _profile.longitude!).abs() < 0.001;
+
+    if (!force &&
+        snapshot != null &&
+        sameCoordinates &&
+        !snapshot.isStale(now: now, ttl: weatherCacheTtl)) {
+      _recomputeWeatherAlerts();
+      notifyListeners();
+      return true;
+    }
+
+    if (_isRefreshingWeather) return false;
+
+    _isRefreshingWeather = true;
+    if (!silent) {
+      _lastWeatherError = null;
+    }
+    notifyListeners();
+
+    try {
+      final fetched = await _weatherService.fetchWeatherSnapshot(
+        latitude: _profile.latitude!,
+        longitude: _profile.longitude!,
+        locationName: _profile.locationName,
+        now: now,
+      );
+      _weatherSnapshot = fetched;
+      _lastWeatherError = null;
+      _recomputeWeatherAlerts();
+      _isRefreshingWeather = false;
+      notifyListeners();
+      await _persist();
+      return true;
+    } on OpenMeteoException catch (e) {
+      if (!silent) {
+        _lastWeatherError = e.message;
+      }
+      _recomputeWeatherAlerts();
+      _isRefreshingWeather = false;
+      notifyListeners();
+      return false;
+    } catch (_) {
+      if (!silent) {
+        _lastWeatherError =
+            'Kan weergegevens nu niet ophalen. Probeer het later opnieuw.';
+      }
+      _recomputeWeatherAlerts();
+      _isRefreshingWeather = false;
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<void> dismissWeatherAlert(String eventKey) async {
+    if (!_dismissedWeatherEventKeys.contains(eventKey)) {
+      final updated = [..._dismissedWeatherEventKeys, eventKey];
+      _dismissedWeatherEventKeys = updated.length > _maxDismissedWeatherKeys
+          ? updated.sublist(updated.length - _maxDismissedWeatherKeys)
+          : updated;
+    }
+    _recomputeWeatherAlerts();
     notifyListeners();
     await _persist();
   }

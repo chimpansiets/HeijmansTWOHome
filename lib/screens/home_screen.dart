@@ -7,6 +7,7 @@ import '../theme/app_theme.dart';
 import '../widgets/symptom_sheet.dart';
 import '../widgets/task_card.dart';
 import '../widgets/task_detail_sheet.dart';
+import '../widgets/weather_alert_card.dart';
 import 'budget_mjop_screen.dart';
 import 'seasonal_walkthrough_screen.dart';
 
@@ -26,6 +27,7 @@ class HomeScreen extends StatelessWidget {
     final urgent = controller.urgentTasks;
     final overdueCount = controller.overdueTasks.length;
     final warrantyTasks = controller.warrantyTasks;
+    final weatherAlerts = controller.activeWeatherAlerts;
     final inDustPhase = profile.isInConstructionDustPhase();
     final dateFmt = DateFormat('d MMM yyyy', 'nl_NL');
 
@@ -123,6 +125,22 @@ class HomeScreen extends StatelessWidget {
               ],
             ),
           ),
+
+          // Active weather alerts (Open-Meteo)
+          if (weatherAlerts.isNotEmpty) ...[
+            for (final alert in weatherAlerts) ...[
+              const SizedBox(height: 12),
+              WeatherAlertCard(
+                alert: alert,
+                onTap: () => showTaskDetailSheet(
+                  context,
+                  controller: controller,
+                  taskId: alert.relatedTaskId,
+                ),
+                onDismiss: () => controller.dismissWeatherAlert(alert.eventKey),
+              ),
+            ],
+          ],
 
           // Bouwstof-fase smart banner
           if (inDustPhase && profile.hasWtw) ...[
