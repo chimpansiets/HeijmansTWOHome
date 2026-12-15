@@ -4,12 +4,18 @@ import 'package:intl/intl.dart';
 import '../services/notification_scheduler_service.dart';
 import '../state/home_controller.dart';
 import '../theme/app_theme.dart';
+import '../widgets/backup_restore_helper.dart';
 import '../widgets/weather_settings_card.dart';
 
 class ProfileScreen extends StatelessWidget {
-  const ProfileScreen({super.key, required this.controller});
+  const ProfileScreen({
+    super.key,
+    required this.controller,
+    this.backupHelper = const BackupRestoreHelper(),
+  });
 
   final HomeController controller;
+  final BackupRestoreHelper backupHelper;
 
   Future<void> _editBasicInfo(BuildContext context) async {
     final profile = controller.profile;
@@ -434,6 +440,56 @@ class ProfileScreen extends StatelessWidget {
                         ),
                       ),
                     ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          // Back-up & Herstel
+          const SizedBox(height: 22),
+          const _SectionHeader(
+            title: 'Back-up & Herstel',
+            subtitle: 'Exporteer of herstel al je woninggegevens als JSON-bestand',
+          ),
+          Card(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ListTile(
+                  leading: const Icon(
+                    Icons.download_outlined,
+                    color: AppTheme.forestPrimary,
+                  ),
+                  title: const Text('Back-up exporteren (JSON)'),
+                  subtitle: const Text(
+                    'Bewaar profiel, historie, taken en dossier op je apparaat of in de cloud',
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => backupHelper.exportBackup(context, controller),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(
+                    Icons.upload_file_outlined,
+                    color: AppTheme.forestPrimary,
+                  ),
+                  title: const Text('Back-up herstellen'),
+                  subtitle: const Text(
+                    'Importeer een eerder opgeslagen .json back-upbestand',
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => backupHelper.importBackupWithConfirmation(
+                    context,
+                    controller,
+                  ),
+                ),
+                const Divider(height: 1),
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 10, 16, 12),
+                  child: Text(
+                    'JSON bevat alle gegevens en historie; PDF/foto-bijlagen blijven op dit apparaat.',
+                    style: TextStyle(fontSize: 12, color: AppTheme.inkMuted),
                   ),
                 ),
               ],

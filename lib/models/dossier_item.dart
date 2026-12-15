@@ -12,6 +12,64 @@ enum DossierDocumentType {
   final IconData icon;
 }
 
+class DossierAttachment {
+  const DossierAttachment({
+    required this.id,
+    required this.fileName,
+    required this.mimeType,
+    required this.relativePath,
+    required this.sizeBytes,
+    required this.addedAt,
+  });
+
+  final String id;
+  final String fileName;
+  final String mimeType;
+  final String relativePath;
+  final int sizeBytes;
+  final DateTime addedAt;
+
+  bool get isPdf =>
+      mimeType.toLowerCase() == 'application/pdf' ||
+      fileName.toLowerCase().endsWith('.pdf');
+
+  bool get isImage => mimeType.toLowerCase().startsWith('image/');
+
+  String get formattedSize {
+    if (sizeBytes < 1024) {
+      return '$sizeBytes B';
+    }
+    if (sizeBytes < 1024 * 1024) {
+      return '${(sizeBytes / 1024).round()} KB';
+    }
+    final mb = (sizeBytes / (1024 * 1024)).toStringAsFixed(1).replaceAll('.', ',');
+    return '$mb MB';
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'fileName': fileName,
+        'mimeType': mimeType,
+        'relativePath': relativePath,
+        'sizeBytes': sizeBytes,
+        'addedAt': addedAt.toIso8601String(),
+      };
+
+  factory DossierAttachment.fromJson(Map<String, dynamic> json) {
+    return DossierAttachment(
+      id: json['id'] as String,
+      fileName: json['fileName'] as String,
+      mimeType: json['mimeType'] as String? ?? 'application/octet-stream',
+      relativePath: json['relativePath'] as String,
+      sizeBytes: (json['sizeBytes'] as num?)?.toInt() ?? 0,
+      addedAt:
+          DateTime.tryParse(json['addedAt'] as String? ?? '') ?? DateTime.now(),
+    );
+  }
+}
+
+const Object _dossierDocumentSentinel = Object();
+
 class DossierDocument {
   const DossierDocument({
     required this.id,
@@ -24,6 +82,7 @@ class DossierDocument {
     this.notes,
     this.linkedTaskId,
     this.warrantyUntil,
+    this.attachments = const [],
   });
 
   final String id;
@@ -36,6 +95,44 @@ class DossierDocument {
   final String? notes;
   final String? linkedTaskId;
   final DateTime? warrantyUntil;
+  final List<DossierAttachment> attachments;
+
+  DossierDocument copyWith({
+    String? title,
+    DossierDocumentType? type,
+    String? categoryName,
+    DateTime? date,
+    Object? provider = _dossierDocumentSentinel,
+    Object? referenceNumber = _dossierDocumentSentinel,
+    Object? notes = _dossierDocumentSentinel,
+    Object? linkedTaskId = _dossierDocumentSentinel,
+    Object? warrantyUntil = _dossierDocumentSentinel,
+    List<DossierAttachment>? attachments,
+  }) {
+    return DossierDocument(
+      id: id,
+      title: title ?? this.title,
+      type: type ?? this.type,
+      categoryName: categoryName ?? this.categoryName,
+      date: date ?? this.date,
+      provider: identical(provider, _dossierDocumentSentinel)
+          ? this.provider
+          : provider as String?,
+      referenceNumber: identical(referenceNumber, _dossierDocumentSentinel)
+          ? this.referenceNumber
+          : referenceNumber as String?,
+      notes: identical(notes, _dossierDocumentSentinel)
+          ? this.notes
+          : notes as String?,
+      linkedTaskId: identical(linkedTaskId, _dossierDocumentSentinel)
+          ? this.linkedTaskId
+          : linkedTaskId as String?,
+      warrantyUntil: identical(warrantyUntil, _dossierDocumentSentinel)
+          ? this.warrantyUntil
+          : warrantyUntil as DateTime?,
+      attachments: attachments ?? this.attachments,
+    );
+  }
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -48,6 +145,7 @@ class DossierDocument {
         'notes': notes,
         'linkedTaskId': linkedTaskId,
         'warrantyUntil': warrantyUntil?.toIso8601String(),
+        'attachments': attachments.map((e) => e.toJson()).toList(),
       };
 
   factory DossierDocument.fromJson(Map<String, dynamic> json) {
@@ -67,6 +165,10 @@ class DossierDocument {
       warrantyUntil: json['warrantyUntil'] != null
           ? DateTime.tryParse(json['warrantyUntil'] as String)
           : null,
+      attachments: ((json['attachments'] as List<dynamic>?) ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(DossierAttachment.fromJson)
+          .toList(),
     );
   }
 }

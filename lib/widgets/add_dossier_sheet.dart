@@ -1,9 +1,13 @@
+import 'dart:async';
+
+import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/dossier_item.dart';
 import '../models/maintenance_task.dart';
 import '../state/home_controller.dart';
 import '../theme/app_theme.dart';
+import 'dossier_attachment_widgets.dart';
 
 Future<void> showAddDossierSheet(
   BuildContext context, {
@@ -37,12 +41,30 @@ class _AddDossierSheetState extends State<_AddDossierSheet> {
   final _refController = TextEditingController();
   final _notesController = TextEditingController();
 
+  late final String _docId;
   DossierDocumentType _type = DossierDocumentType.maintenanceReport;
   String _categoryName = MaintenanceCategory.heating.label;
   String? _linkedTaskId;
+  DateTime? _warrantyUntil;
+  List<DossierAttachment> _attachments = const [];
+  bool _saved = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _docId = 'doc_${DateTime.now().millisecondsSinceEpoch}';
+  }
 
   @override
   void dispose() {
+    if (!_saved && _attachments.isNotEmpty) {
+      unawaited(
+        widget.controller.dossierFileStore.deleteAllForDocument(
+          _docId,
+          attachments: _attachments,
+        ),
+      );
+    }
     _titleController.dispose();
     _providerController.dispose();
     _refController.dispose();
@@ -50,9 +72,25 @@ class _AddDossierSheetState extends State<_AddDossierSheet> {
     super.dispose();
   }
 
+  Future<void> _pickWarrantyDate() async {
+    final now = DateTime.now();
+    final initial = _warrantyUntil ?? DateTime(now.year + 2, now.month, now.day);
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: DateTime(2015),
+      lastDate: DateTime(now.year + 30),
+      locale: const Locale('nl', 'NL'),
+    );
+    if (picked != null && mounted) {
+      setState(() => _warrantyUntil = picked);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final tasks = widget.controller.evaluatedTasks;
+    final dateFmt = DateFormat('d MMM yyyy', 'nl_NL');
 
     return Padding(
       padding: EdgeInsets.fromLTRB(
@@ -137,6 +175,37 @@ class _AddDossierSheetState extends State<_AddDossierSheet> {
                 ),
               ),
               const SizedBox(height: 10),
+              Card(
+                child: ListTile(
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 2,
+                  ),
+                  leading: const Icon(
+                    Icons.verified_user_outlined,
+                    color: AppTheme.statusWarranty,
+                  ),
+                  title: const Text(
+                    'Garantie t/m (optioneel)',
+                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: Text(
+                    _warrantyUntil != null
+                        ? dateFmt.format(_warrantyUntil!)
+                        : 'Geen einddatum ingesteld',
+                    style: const TextStyle(fontSize: 12.5),
+                  ),
+                  trailing: _warrantyUntil != null
+                      ? IconButton(
+                          tooltip: 'Wis datum',
+                          icon: const Icon(Icons.close_rounded, size: 18),
+                          onPressed: () => setState(() => _warrantyUntil = null),
+                        )
+                      : const Icon(Icons.calendar_today_outlined, size: 18),
+                  onTap: _pickWarrantyDate,
+                ),
+              ),
+              const SizedBox(height: 10),
               DropdownButtonFormField<String?>(
                 initialValue: _linkedTaskId,
                 isExpanded: true,
@@ -168,12 +237,19 @@ class _AddDossierSheetState extends State<_AddDossierSheet> {
                   labelText: 'Notities (optioneel)',
                 ),
               ),
+              const SizedBox(height: 14),
+              DossierAttachmentPickerSection(
+                docId: _docId,
+                fileStore: widget.controller.dossierFileStore,
+                attachments: _attachments,
+                onChanged: (updated) => setState(() => _attachments = updated),
+              ),
               const SizedBox(height: 16),
               FilledButton(
                 onPressed: () async {
                   if (!_formKey.currentState!.validate()) return;
                   final doc = DossierDocument(
-                    id: 'doc_${DateTime.now().millisecondsSinceEpoch}',
+                    id: _docId,
                     title: _titleController.text.trim(),
                     type: _type,
                     categoryName: _categoryName,
@@ -188,7 +264,10 @@ class _AddDossierSheetState extends State<_AddDossierSheet> {
                         ? null
                         : _notesController.text.trim(),
                     linkedTaskId: _linkedTaskId,
+                    warrantyUntil: _warrantyUntil,
+                    attachments: _attachments,
                   );
+                  _saved = true;
                   await widget.controller.addDossierDocument(doc);
                   if (context.mounted) Navigator.of(context).pop();
                 },
